@@ -22,7 +22,6 @@ class StoreUserRequest extends BaseBusinessRequest
      * Nhóm field membership:
      * - role
      * - membership_status
-     * - is_owner
      */
     public function rules(): array
     {
@@ -54,20 +53,13 @@ class StoreUserRequest extends BaseBusinessRequest
                 'string',
                 'max:255',
             ],
-            'role' => [
-                'nullable',
-                'string',
-                Rule::in(['owner', 'manager', 'staff']),
-            ],
+            'role' => ['nullable', 'string', Rule::in(['manager', 'staff'])],
             'membership_status' => [
                 'nullable',
                 'string',
                 Rule::in(['active', 'invited', 'inactive']),
             ],
-            'is_owner' => [
-                'nullable',
-                'boolean',
-            ],
+            'is_owner' => ['prohibited'],
             'is_active' => [
                 'nullable',
                 'boolean',

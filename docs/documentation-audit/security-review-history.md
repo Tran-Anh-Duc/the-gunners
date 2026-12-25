@@ -1,5 +1,7 @@
 # Báo cáo Audit Bảo mật Backend
 
+> **Historical audit reference:** Tài liệu này giữ lại kết quả và bằng chứng của đợt security audit. Quy tắc bảo mật áp dụng cho code mới nằm tại `docs/coding-standards/security-and-multitenancy.md`; trạng thái cross-documentation nằm tại `cross-documentation-findings.md`. Không đọc các finding cũ như trạng thái runtime hiện tại nếu chưa đối chiếu source/tests.
+
 **Dự án:** `the-gunners`
 **Phạm vi:** Backend Laravel, từ route qua middleware, controller, service, repository, model, cấu hình, Docker và dependency Composer
 **Loại đánh giá:** Audit mã nguồn chỉ đọc

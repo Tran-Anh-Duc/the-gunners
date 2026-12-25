@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Helpers\JwtHelper;
 use App\Models\Business;
 use App\Models\BusinessModule;
-use App\Models\BusinessUser;
 use App\Models\User;
 use App\Repositories\UserRepository;
 use Illuminate\Support\Facades\DB;
@@ -23,9 +22,7 @@ class AuthService
      * - flow auth được test và maintain tại một điểm;
      * - token trả về luôn mang business context đầu tiên của user.
      */
-    public function __construct(private readonly UserRepository $userRepository)
-    {
-    }
+    public function __construct(private readonly UserRepository $userRepository) {}
 
     /**
      * Đăng ký owner mới cho hệ thống.
@@ -114,7 +111,6 @@ class AuthService
          * Điều này giúp tránh trường hợp user đã bị khóa hoặc tách khỏi business
          * nhưng vẫn đăng nhập được vào hệ thống.
          */
-
         $user = $this->userRepository->findByEmail($data['email']);
         // Login chỉ hợp lệ khi đúng mật khẩu, user active và còn ít nhất một business active.
         if (
@@ -140,7 +136,6 @@ class AuthService
     /**
      * Tạo business mặc định cho owner mới.
      *
-     * @param  User  $user
      * @param  array<string, mixed>  $data
      * @return Business
      *
@@ -188,6 +183,8 @@ class AuthService
      * - inventory
      * - customers
      * - suppliers
+     * - warehouses
+     * - categories
      */
     protected function seedDefaultModules(int $businessId): void
     {
@@ -198,7 +195,7 @@ class AuthService
          * `business_modules` vẫn là điểm extension phù hợp để mở rộng.
          */
         // Mặc định bật các module core để owner mới vào app là có đủ bộ tính năng MVP.
-        foreach (['products', 'inventory', 'customers', 'suppliers'] as $moduleCode) {
+        foreach (['products', 'inventory', 'customers', 'suppliers', 'warehouses', 'categories'] as $moduleCode) {
             BusinessModule::query()->firstOrCreate(
                 [
                     'business_id' => $businessId,

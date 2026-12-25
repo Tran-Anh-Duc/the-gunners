@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Traits\ApiResponse;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Http\Exceptions\HttpResponseException;
-use App\Traits\ApiResponse; // nếu ApiResponse ở đây
+use Illuminate\Http\Exceptions\HttpResponseException; // nếu ApiResponse ở đây
 
 abstract class BaseFormRequest extends FormRequest
 {
@@ -16,7 +16,7 @@ abstract class BaseFormRequest extends FormRequest
         throw new HttpResponseException(
             $this->errorResponse(
 
-                __('messages.validation_error'), // ví dụ key trong lang
+                $validator->errors()->first() ?: __('messages.validation_error'),
                 'error_failed',
                 422,
                 $validator->errors()

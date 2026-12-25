@@ -2,20 +2,19 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Controller;
 use App\Http\Requests\BusinessActionRequest;
+use App\Http\Requests\ChangeUserOwnershipRequest;
 use App\Http\Requests\StoreUserRequest;
-use App\Http\Requests\UserIndexRequest;
 use App\Http\Requests\UpdateUserRequest;
+use App\Http\Requests\UserIndexRequest;
 use App\Services\UserService;
 use App\Traits\ApiResponse;
 use App\Traits\HasApiPagination;
 use App\Transformers\UserTransform;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Response;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
-use App\Http\Controllers\Controller;
-
 
 /**
  * Controller quản lý user trong business hiện tại.
@@ -29,12 +28,11 @@ class UserController extends ApiController
 {
     use ApiResponse;
     use HasApiPagination;
+
     public function __construct(
         protected UserTransform $userTransform,
         protected UserService $userService,
-    )
-    {
-    }
+    ) {}
 
     /**
      * Danh sách user trong business hiện tại.
@@ -55,7 +53,6 @@ class UserController extends ApiController
             transformer: $this->userTransform,
             defaultPerPage: 10,
         );
-
 
         return $this->successResponse(
             message: __('messages.user.user_list_success'),
@@ -113,6 +110,19 @@ class UserController extends ApiController
             'update_success',
             Controller::HTTP_OK,
             $this->transformData($this->userService->update($id, $request->validated()), $this->userTransform)['data'],
+        );
+    }
+
+    public function changeOwnership(ChangeUserOwnershipRequest $request, int $id): JsonResponse
+    {
+        return $this->successResponse(
+            __('messages.update_success'),
+            'ownership_updated',
+            Controller::HTTP_OK,
+            $this->transformData(
+                $this->userService->changeOwnership($id, $request->validated()),
+                $this->userTransform,
+            )['data'],
         );
     }
 

@@ -129,15 +129,28 @@ class WarehouseDocumentModuleHardeningTest extends TestCase
             ->assertJsonPath('message', 'The selected value is invalid for the current business.');
     }
 
+    public function test_generic_create_and_update_cannot_set_document_status(): void
+    {
+        $payload = $this->baseStorePayload(['status' => 'confirmed']);
+
+        $this->postJson('/api/warehouse-documents', $payload)
+            ->assertStatus(422);
+
+        $documentId = $this->createWarehouseDocument(['status' => 'draft']);
+
+        $this->putJson("/api/warehouse-documents/{$documentId}", [
+            'status' => 'cancelled',
+        ])->assertStatus(422);
+    }
+
     public function test_update_to_confirmed_sets_approver_and_approved_at(): void
     {
         $documentId = $this->createWarehouseDocument([
             'status' => 'draft',
         ]);
 
-        $this->putJson("/api/warehouse-documents/{$documentId}", [
-            'status' => 'confirmed',
-        ])->assertOk();
+        $this->postJson("/api/warehouse-documents/{$documentId}/confirm")
+            ->assertOk();
 
         $this->assertDatabaseHas('warehouse_documents', [
             'id' => $documentId,
@@ -156,9 +169,8 @@ class WarehouseDocumentModuleHardeningTest extends TestCase
             'status' => 'confirmed',
         ]);
 
-        $this->putJson("/api/warehouse-documents/{$documentId}", [
-            'status' => 'cancelled',
-        ])->assertOk();
+        $this->postJson("/api/warehouse-documents/{$documentId}/cancel")
+            ->assertOk();
 
         $this->assertDatabaseHas('warehouse_documents', [
             'id' => $documentId,
@@ -191,11 +203,23 @@ class WarehouseDocumentModuleHardeningTest extends TestCase
 
     protected function createWarehouseDocument(array $overrides = []): int
     {
+        $status = $overrides['status'] ?? 'confirmed';
+        unset($overrides['status']);
+
         $response = $this->postJson('/api/warehouse-documents', $this->baseStorePayload($overrides));
 
         $response->assertOk();
 
-        return (int) $response->json('data.id');
+        $documentId = (int) $response->json('data.id');
+
+        if ($status === 'confirmed') {
+            $this->postJson("/api/warehouse-documents/{$documentId}/confirm")->assertOk();
+        } elseif ($status === 'cancelled') {
+            $this->postJson("/api/warehouse-documents/{$documentId}/confirm")->assertOk();
+            $this->postJson("/api/warehouse-documents/{$documentId}/cancel")->assertOk();
+        }
+
+        return $documentId;
     }
 
     protected function baseStorePayload(array $overrides = []): array
@@ -204,7 +228,6 @@ class WarehouseDocumentModuleHardeningTest extends TestCase
             'document_type' => 'import',
             'warehouse_id' => $this->warehouse->id,
             'document_date' => '2026-04-22',
-            'status' => 'confirmed',
             'reference_code' => 'REF-HARDENING',
             'details' => [[
                 'product_id' => $this->product->id,

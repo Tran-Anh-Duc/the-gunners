@@ -85,7 +85,6 @@ class UserManagementFlowTest extends TestCase
             'phone' => '0909123456',
             'role' => 'manager',
             'membership_status' => 'inactive',
-            'is_owner' => false,
         ]);
 
         $response->assertOk()

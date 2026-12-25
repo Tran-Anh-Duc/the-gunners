@@ -1,7 +1,9 @@
 # Unresolved Security and Production Issues
 
+> **Operational reference:** Tài liệu này giữ lại checklist security/production chưa được thay thế hoàn toàn. Deployment procedure chính thức nằm tại `docs/deployment/`; coding security rules nằm tại `docs/coding-standards/security-and-multitenancy.md`. Cần cập nhật checklist này khi issue được xử lý hoặc quyết định thay đổi.
+
 ## Tổng quan
-Tài liệu này ghi lại các rủi ro bảo mật, vận hành production và tối ưu hiệu năng **chưa xử lý**.  
+Tài liệu này ghi lại các rủi ro bảo mật, vận hành production và tối ưu hiệu năng **chưa xử lý**.
 Mục tiêu: dùng làm checklist bắt buộc cho team trước khi deploy production.
 
 > Phạm vi: chỉ tổng hợp vấn đề và hướng xử lý, không thay đổi logic/code/config trong tài liệu này.

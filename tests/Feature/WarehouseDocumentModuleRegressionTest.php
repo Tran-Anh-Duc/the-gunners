@@ -85,9 +85,13 @@ class WarehouseDocumentModuleRegressionTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.business_id', $this->business->id)
             ->assertJsonPath('data.document_type', 'import')
-            ->assertJsonPath('data.status', 'confirmed');
+            ->assertJsonPath('data.status', 'draft');
 
         $documentId = (int) $response->json('data.id');
+
+        $this->postJson("/api/warehouse-documents/{$documentId}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'confirmed');
 
         $this->assertDatabaseHas('warehouse_documents', [
             'id' => $documentId,
@@ -313,7 +317,6 @@ class WarehouseDocumentModuleRegressionTest extends TestCase
             'document_type' => 'import',
             'warehouse_id' => $this->warehouse->id,
             'document_date' => '2026-04-22',
-            'status' => 'confirmed',
             'note' => 'Cap nhat header',
         ])->assertOk();
 
@@ -382,11 +385,23 @@ class WarehouseDocumentModuleRegressionTest extends TestCase
 
     protected function createWarehouseDocument(array $overrides = []): int
     {
+        $status = $overrides['status'] ?? 'confirmed';
+        unset($overrides['status']);
+
         $response = $this->postJson('/api/warehouse-documents', $this->baseStorePayload($overrides));
 
         $response->assertOk();
 
-        return (int) $response->json('data.id');
+        $documentId = (int) $response->json('data.id');
+
+        if ($status === 'confirmed') {
+            $this->postJson("/api/warehouse-documents/{$documentId}/confirm")->assertOk();
+        } elseif ($status === 'cancelled') {
+            $this->postJson("/api/warehouse-documents/{$documentId}/confirm")->assertOk();
+            $this->postJson("/api/warehouse-documents/{$documentId}/cancel")->assertOk();
+        }
+
+        return $documentId;
     }
 
     protected function baseStorePayload(array $overrides = []): array
@@ -395,7 +410,6 @@ class WarehouseDocumentModuleRegressionTest extends TestCase
             'document_type' => 'import',
             'warehouse_id' => $this->warehouse->id,
             'document_date' => '2026-04-22',
-            'status' => 'confirmed',
             'reference_code' => 'REF-TEST',
             'details' => [
                 [

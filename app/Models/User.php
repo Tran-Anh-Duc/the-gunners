@@ -165,7 +165,16 @@ class User extends Authenticatable
             $memberships = $this->getRelation('activeBusinessMemberships');
 
             if ($businessId !== null) {
-                return $memberships->firstWhere('business_id', $businessId);
+                $membership = $memberships->firstWhere('business_id', $businessId);
+
+                if ($membership) {
+                    return $membership;
+                }
+
+                // JWT middleware may eager-load only the token's business.
+                // Fall back to the database so an authorized business switch
+                // can still resolve the target membership.
+                return $this->scopedMembershipQuery($businessId)->first();
             }
 
             return $memberships->first();

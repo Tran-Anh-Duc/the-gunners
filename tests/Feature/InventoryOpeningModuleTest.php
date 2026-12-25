@@ -2,13 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcessWarehouseDocumentInventory;
 use App\Models\Business;
 use App\Models\InventoryOpening;
+use App\Models\InventoryStock;
+use App\Models\InventoryStockMovement;
 use App\Models\Product;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseDocument;
+use App\Repositories\InventoryOpeningRepository;
+use App\Repositories\InventoryStockMovementRepository;
+use App\Repositories\InventoryStockRepository;
+use App\Repositories\WarehouseDocumentRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\Concerns\InteractsWithBusinessApi;
@@ -113,7 +120,7 @@ class InventoryOpeningModuleTest extends TestCase
             ->assertJsonPath('code', 'error_failed');
     }
 
-    public function test_store_rejects_when_confirmed_warehouse_document_exists_for_same_business_warehouse_product(): void
+    public function test_store_allows_confirmed_warehouse_document_when_no_inventory_movement_exists(): void
     {
         $this->createWarehouseDocumentWithSingleDetail(
             business: $this->business,
@@ -125,10 +132,8 @@ class InventoryOpeningModuleTest extends TestCase
             documentDate: '2026-04-20',
         );
 
-        $response = $this->postJson('/api/inventory-openings', $this->baseStorePayload());
-
-        $response->assertStatus(422);
-        $this->assertDatabaseCount('inventory_openings', 0);
+        $this->postJson('/api/inventory-openings', $this->baseStorePayload())
+            ->assertOk();
     }
 
     public function test_store_allows_when_warehouse_document_is_draft(): void
@@ -163,7 +168,7 @@ class InventoryOpeningModuleTest extends TestCase
             ->assertOk();
     }
 
-    public function test_update_recalculates_total_cost_sets_updated_by_and_keeps_created_by_when_no_related_confirmed_document(): void
+    public function test_update_recalculates_total_cost_sets_updated_by_and_keeps_created_by_when_no_related_movement(): void
     {
         $opening = $this->createInventoryOpening();
 
@@ -190,7 +195,7 @@ class InventoryOpeningModuleTest extends TestCase
         ]);
     }
 
-    public function test_update_rejects_when_confirmed_warehouse_document_exists_for_same_business_warehouse_product(): void
+    public function test_update_allows_confirmed_warehouse_document_when_no_inventory_movement_exists(): void
     {
         $opening = $this->createInventoryOpening();
 
@@ -215,13 +220,13 @@ class InventoryOpeningModuleTest extends TestCase
             'unit_cost' => 100,
         ]);
 
-        $response->assertStatus(422);
+        $response->assertOk();
         $this->assertDatabaseHas('inventory_openings', [
             'id' => $opening->id,
-            'quantity' => 2,
+            'quantity' => 4,
             'unit_cost' => 100,
-            'total_cost' => 200,
-            'updated_by' => null,
+            'total_cost' => 400,
+            'updated_by' => $this->owner->id,
         ]);
     }
 
@@ -402,11 +407,541 @@ class InventoryOpeningModuleTest extends TestCase
             'quantity' => 1,
             'unit_cost' => 10,
         ])->assertStatus(422);
-
-        $this->assertDatabaseHas('inventory_openings', ['id' => $firstOpening->id]);
     }
 
-    public function test_index_supports_filters_and_orders_by_latest_id_first(): void
+    public function test_failed_inventory_job_recovers_and_reprocessing_after_commit_is_idempotent(): void
+    {
+        $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->approved_by = $this->owner->id;
+        $document->inventory_status = 'failed';
+        $document->inventory_error = 'previous attempt failed';
+        $document->save();
+
+        $job = new ProcessWarehouseDocumentInventory($document->id);
+        $job->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->assertDatabaseHas('warehouse_documents', [
+            'id' => $document->id,
+            'inventory_status' => 'completed',
+            'inventory_processing_token' => null,
+        ]);
+        $this->assertDatabaseCount('inventory_stock_movements', 2);
+
+        $job->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->assertDatabaseCount('inventory_stock_movements', 2);
+    }
+
+    public function test_import_processing_bootstraps_missing_stock_before_creating_movement(): void
+    {
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->inventory_status = 'pending';
+        $document->save();
+
+        (new ProcessWarehouseDocumentInventory($document->id))->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $stock = InventoryStock::query()->where([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+        ])->firstOrFail();
+        $movement = InventoryStockMovement::query()->where([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+        ])->firstOrFail();
+
+        $this->assertEqualsWithDelta(
+            (float) $movement->quantity_delta,
+            (float) $stock->quantity_on_hand,
+            0.0001,
+        );
+        $this->assertEqualsWithDelta(
+            (float) $movement->value_delta,
+            (float) $stock->inventory_value,
+            0.0001,
+        );
+    }
+
+    public function test_stale_processing_inventory_job_can_be_reclaimed(): void
+    {
+        $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->approved_by = $this->owner->id;
+        $document->inventory_status = 'processing';
+        $document->inventory_processing_started_at = now()->subMinutes(30);
+        $document->save();
+
+        (new ProcessWarehouseDocumentInventory($document->id))->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->assertDatabaseHas('warehouse_documents', [
+            'id' => $document->id,
+            'inventory_status' => 'completed',
+        ]);
+    }
+
+    public function test_reclaimed_worker_token_cannot_complete_or_mark_failed_for_new_worker(): void
+    {
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->inventory_status = 'pending';
+        $document->save();
+
+        $repository = app(WarehouseDocumentRepository::class);
+        $workerAToken = $repository->claimInventoryProcessing($document->id);
+        $this->assertNotNull($workerAToken);
+
+        WarehouseDocument::query()
+            ->whereKey($document->id)
+            ->update(['inventory_processing_started_at' => now()->subMinutes(30)]);
+
+        $workerBToken = $repository->claimInventoryProcessing($document->id);
+        $this->assertNotNull($workerBToken);
+        $this->assertNotSame($workerAToken, $workerBToken);
+
+        $this->assertFalse(
+            $repository->markInventoryProcessingFailed($document->id, $workerAToken)
+        );
+        $this->assertDatabaseHas('warehouse_documents', [
+            'id' => $document->id,
+            'inventory_status' => 'processing',
+            'inventory_processing_token' => $workerBToken,
+        ]);
+    }
+
+    public function test_failed_export_rolls_back_movement_and_can_be_recovered_after_stock_is_repaired(): void
+    {
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->document_type = WarehouseDocument::TYPE_EXPORT;
+        $document->approved_by = $this->owner->id;
+        $document->inventory_status = 'pending';
+        $document->save();
+
+        $job = new ProcessWarehouseDocumentInventory($document->id);
+        try {
+            $job->handle(
+                app(WarehouseDocumentRepository::class),
+                app(InventoryOpeningRepository::class),
+                app(InventoryStockRepository::class),
+                app(InventoryStockMovementRepository::class),
+            );
+            $this->fail('Expected missing stock failure.');
+        } catch (\LogicException) {
+            // Expected: movement and status transition must be rolled back.
+        }
+
+        $this->assertDatabaseCount('inventory_stock_movements', 0);
+        $this->assertDatabaseHas('warehouse_documents', [
+            'id' => $document->id,
+            'inventory_status' => 'failed',
+        ]);
+
+        InventoryStock::query()->create([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+            'quantity_on_hand' => 2,
+            'inventory_value' => 200,
+            'avg_unit_cost' => 100,
+        ]);
+        InventoryStockMovement::query()->create([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+            'unit_id' => $this->unit->id,
+            'source_type' => InventoryStockMovement::SOURCE_INVENTORY_OPENING,
+            'source_id' => 999999,
+            'source_line_id' => 999999,
+            'movement_type' => InventoryStockMovement::TYPE_OPENING,
+            'movement_date' => '2026-04-23',
+            'posted_at' => now(),
+            'quantity_delta' => 2,
+            'unit_cost' => 100,
+            'value_delta' => 200,
+            'created_by' => $this->owner->id,
+        ]);
+        $document->refresh();
+
+        $job->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->assertDatabaseHas('warehouse_documents', [
+            'id' => $document->id,
+            'inventory_status' => 'completed',
+        ]);
+        $this->assertDatabaseCount('inventory_stock_movements', 2);
+    }
+
+    public function test_cancellation_reverses_multiple_products_and_rebuilds_each_snapshot(): void
+    {
+        $secondProduct = $this->createProduct('SKU-IO-CANCEL-2', 'San pham cancel 2');
+        $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+        $this->createInventoryOpening([
+            'product_id' => $secondProduct->id,
+            'product_name' => $secondProduct->name,
+            'quantity' => 8,
+            'unit_cost' => 25,
+        ]);
+
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->details()->create([
+            'product_id' => $secondProduct->id,
+            'product_name' => $secondProduct->name,
+            'unit_id' => $this->unit->id,
+            'unit_name' => $this->unit->name,
+            'quantity' => 2,
+            'unit_price' => 40,
+            'subtotal' => 80,
+            'tax_rate' => 0,
+            'tax_price' => 0,
+            'total_price' => 80,
+        ]);
+        $document->approved_by = $this->owner->id;
+        $document->inventory_status = 'pending';
+        $document->save();
+
+        (new ProcessWarehouseDocumentInventory($document->id))->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->postJson("/api/warehouse-documents/{$document->id}/cancel")
+            ->assertOk();
+
+        $this->assertDatabaseCount('inventory_stock_movements', 6);
+        foreach ([$this->product, $secondProduct] as $product) {
+            $stock = InventoryStock::query()->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $this->warehouse->id,
+                'product_id' => $product->id,
+            ])->firstOrFail();
+            $aggregate = InventoryStockMovement::query()->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $this->warehouse->id,
+                'product_id' => $product->id,
+            ]);
+
+            $this->assertEqualsWithDelta(
+                (float) $aggregate->sum('quantity_delta'),
+                (float) $stock->quantity_on_hand,
+                0.0001,
+            );
+            $this->assertEqualsWithDelta(
+                (float) $aggregate->sum('value_delta'),
+                (float) $stock->inventory_value,
+                0.0001,
+            );
+        }
+    }
+
+    public function test_update_is_blocked_after_completed_warehouse_import_movement(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CONFIRMED,
+            documentDate: '2026-04-24',
+        );
+        $document->approved_by = $this->owner->id;
+        $document->inventory_status = 'pending';
+        $document->save();
+
+        (new ProcessWarehouseDocumentInventory($document->id))->handle(
+            app(WarehouseDocumentRepository::class),
+            app(InventoryOpeningRepository::class),
+            app(InventoryStockRepository::class),
+            app(InventoryStockMovementRepository::class),
+        );
+
+        $this->assertDatabaseHas('inventory_stock_movements', [
+            'source_type' => InventoryStockMovement::SOURCE_WAREHOUSE_DOCUMENT,
+            'source_id' => $document->id,
+        ]);
+        $this->putJson("/api/inventory-openings/{$opening->id}", $this->baseStorePayload([
+            'quantity' => 11,
+        ]))->assertStatus(422);
+    }
+
+    public function test_update_creates_compensating_and_replacement_movements_and_rebuilds_snapshot(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+
+        $this->putJson("/api/inventory-openings/{$opening->id}", $this->baseStorePayload([
+            'quantity' => 12,
+            'unit_cost' => 60,
+        ]))->assertOk();
+
+        $movements = InventoryStockMovement::query()
+            ->where('business_id', $this->business->id)
+            ->where('warehouse_id', $this->warehouse->id)
+            ->where('product_id', $this->product->id)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertCount(3, $movements);
+        $this->assertSame([
+            InventoryStockMovement::SOURCE_INVENTORY_OPENING,
+            InventoryStockMovement::SOURCE_INVENTORY_OPENING_REVERSAL,
+            InventoryStockMovement::SOURCE_INVENTORY_OPENING,
+        ], $movements->pluck('source_type')->all());
+        $this->assertEqualsWithDelta(12, (float) $movements->sum('quantity_delta'), 0.0001);
+        $this->assertEqualsWithDelta(720, (float) $movements->sum('value_delta'), 0.0001);
+
+        $stock = InventoryStock::query()
+            ->where('business_id', $this->business->id)
+            ->where('warehouse_id', $this->warehouse->id)
+            ->where('product_id', $this->product->id)
+            ->firstOrFail();
+
+        $this->assertEqualsWithDelta(12, (float) $stock->quantity_on_hand, 0.0001);
+        $this->assertEqualsWithDelta(720, (float) $stock->inventory_value, 0.0001);
+        $this->assertEqualsWithDelta(60, (float) $stock->avg_unit_cost, 0.0001);
+    }
+
+    public function test_multiple_updates_are_idempotent_against_the_current_opening_movement(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+
+        $payload = $this->baseStorePayload([
+            'quantity' => 12,
+            'unit_cost' => 60,
+        ]);
+        $this->putJson("/api/inventory-openings/{$opening->id}", $payload)->assertOk();
+        $secondPayload = $this->baseStorePayload([
+            'quantity' => 14,
+            'unit_cost' => 70,
+        ]);
+        $this->putJson("/api/inventory-openings/{$opening->id}", $secondPayload)->assertOk();
+        $this->putJson("/api/inventory-openings/{$opening->id}", $secondPayload)->assertOk();
+
+        $this->assertDatabaseCount('inventory_stock_movements', 5);
+        $this->assertDatabaseHas('inventory_stock_movements', [
+            'source_type' => InventoryStockMovement::SOURCE_INVENTORY_OPENING_REVERSAL,
+            'source_id' => $opening->id,
+            'source_line_id' => 3,
+        ]);
+
+        $stock = InventoryStock::query()->where([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+        ])->firstOrFail();
+        $this->assertEqualsWithDelta(
+            (float) InventoryStockMovement::query()->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $this->warehouse->id,
+                'product_id' => $this->product->id,
+            ])->sum('quantity_delta'),
+            (float) $stock->quantity_on_hand,
+            0.0001,
+        );
+    }
+
+    public function test_update_can_move_opening_to_an_unused_stock_key_without_breaking_ledger(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+        $newWarehouse = $this->createWarehouse('Kho moi');
+        $newProduct = $this->createProduct('SKU-IO-MOVED', 'San pham moi');
+
+        $this->putJson("/api/inventory-openings/{$opening->id}", [
+            'warehouse_id' => $newWarehouse->id,
+            'product_id' => $newProduct->id,
+            'product_name' => $newProduct->name,
+            'unit_id' => $this->unit->id,
+            'unit_name' => $this->unit->name,
+            'opening_date' => '2026-04-24',
+            'quantity' => 4,
+            'unit_cost' => 75,
+        ])->assertOk();
+
+        $oldStock = InventoryStock::query()->where([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+        ])->firstOrFail();
+        $newStock = InventoryStock::query()->where([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $newWarehouse->id,
+            'product_id' => $newProduct->id,
+        ])->firstOrFail();
+
+        $this->assertEqualsWithDelta(0, (float) $oldStock->quantity_on_hand, 0.0001);
+        $this->assertEqualsWithDelta(0, (float) $oldStock->inventory_value, 0.0001);
+        $this->assertEqualsWithDelta(4, (float) $newStock->quantity_on_hand, 0.0001);
+        $this->assertEqualsWithDelta(300, (float) $newStock->inventory_value, 0.0001);
+    }
+
+    public function test_update_is_blocked_by_any_warehouse_movement_even_if_document_is_cancelled(): void
+    {
+        $opening = $this->createInventoryOpening();
+        $document = $this->createWarehouseDocumentWithSingleDetail(
+            business: $this->business,
+            warehouse: $this->warehouse,
+            product: $this->product,
+            unit: $this->unit,
+            user: $this->owner,
+            status: WarehouseDocument::STATUS_CANCELLED,
+            documentDate: '2026-04-24',
+        );
+
+        InventoryStockMovement::query()->create([
+            'business_id' => $this->business->id,
+            'warehouse_id' => $this->warehouse->id,
+            'product_id' => $this->product->id,
+            'unit_id' => $this->unit->id,
+            'source_type' => InventoryStockMovement::SOURCE_WAREHOUSE_DOCUMENT,
+            'source_id' => $document->id,
+            'source_line_id' => $document->details()->first()->id,
+            'movement_type' => InventoryStockMovement::TYPE_IMPORT,
+            'movement_date' => '2026-04-24',
+            'posted_at' => now(),
+            'quantity_delta' => 1,
+            'unit_cost' => 100,
+            'value_delta' => 100,
+            'created_by' => $this->owner->id,
+        ]);
+
+        $this->putJson("/api/inventory-openings/{$opening->id}", $this->baseStorePayload([
+            'quantity' => 3,
+        ]))->assertStatus(422);
+    }
+
+    public function test_pending_and_processing_documents_without_movements_do_not_block_update(): void
+    {
+        foreach (['pending', 'processing'] as $status) {
+            $opening = $this->createInventoryOpening([
+                'product_id' => $this->createProduct('SKU-IO-'.$status, 'Product '.$status)->id,
+                'product_name' => 'Product '.$status,
+            ]);
+            $document = $this->createWarehouseDocumentWithSingleDetail(
+                business: $this->business,
+                warehouse: $this->warehouse,
+                product: $opening->product,
+                unit: $this->unit,
+                user: $this->owner,
+                status: WarehouseDocument::STATUS_CONFIRMED,
+                documentDate: '2026-04-24',
+            );
+            $document->inventory_status = $status;
+            $document->save();
+            $this->assertDatabaseHas('warehouse_documents', [
+                'id' => $document->id,
+                'inventory_status' => $status,
+            ]);
+
+            $this->putJson("/api/inventory-openings/{$opening->id}", [
+                'warehouse_id' => $this->warehouse->id,
+                'product_id' => $opening->product_id,
+                'product_name' => $opening->product_name,
+                'unit_id' => $this->unit->id,
+                'unit_name' => $this->unit->name,
+                'opening_date' => '2026-04-23',
+                'quantity' => 3,
+                'unit_cost' => 100,
+            ])->assertOk();
+        }
+    }
+
+    public function test_index_supports_filters_and_groups_by_warehouse(): void
     {
         $warehouse2 = $this->createWarehouse('Kho 2');
         $product2 = $this->createProduct('SKU-IO-004', 'San pham 4');
@@ -432,29 +967,30 @@ class InventoryOpeningModuleTest extends TestCase
 
         $this->getJson('/api/inventory-openings')
             ->assertOk()
-            ->assertJsonPath('data.items.0.id', $third->id)
-            ->assertJsonPath('data.items.1.id', $second->id)
-            ->assertJsonPath('data.items.2.id', $first->id);
+            ->assertJsonPath('data.items.0.warehouse_id', $this->warehouse->id)
+            ->assertJsonPath('data.items.1.warehouse_id', $warehouse2->id)
+            ->assertJsonPath('data.items.0.details.0.id', $first->id)
+            ->assertJsonPath('data.items.1.details.0.id', $second->id);
 
-        $this->getJson('/api/inventory-openings?warehouse_id=' . $this->warehouse->id)
+        $this->getJson('/api/inventory-openings?warehouse_id='.$this->warehouse->id)
             ->assertOk()
-            ->assertJsonPath('data.total', 2);
+            ->assertJsonPath('data.total', 1);
 
-        $this->getJson('/api/inventory-openings?product_id=' . $product2->id)
+        $this->getJson('/api/inventory-openings?product_id='.$product2->id)
             ->assertOk()
             ->assertJsonPath('data.total', 2);
 
         $this->getJson('/api/inventory-openings?opening_date_from=2026-04-15&opening_date_to=2026-04-25')
             ->assertOk()
             ->assertJsonPath('data.total', 1)
-            ->assertJsonPath('data.items.0.id', $second->id);
+            ->assertJsonPath('data.items.0.details.0.id', $second->id);
     }
 
     public function test_show_returns_record_for_current_business(): void
     {
         $opening = $this->createInventoryOpening();
 
-        $this->getJson('/api/inventory-openings/' . $opening->id)
+        $this->getJson('/api/inventory-openings/'.$opening->id)
             ->assertOk()
             ->assertJsonPath('data.id', $opening->id)
             ->assertJsonPath('data.business_id', $this->business->id);
@@ -477,7 +1013,7 @@ class InventoryOpeningModuleTest extends TestCase
             'created_by' => $this->owner->id,
         ]);
 
-        $this->getJson('/api/inventory-openings/' . $foreignOpening->id)
+        $this->getJson('/api/inventory-openings/'.$foreignOpening->id)
             ->assertStatus(404);
     }
 
@@ -485,7 +1021,7 @@ class InventoryOpeningModuleTest extends TestCase
     {
         $opening = $this->createInventoryOpening();
 
-        $response = $this->getJson('/api/inventory-openings/' . $opening->id);
+        $response = $this->getJson('/api/inventory-openings/'.$opening->id);
         $response->assertOk();
 
         $data = $response->json('data');
@@ -531,12 +1067,14 @@ class InventoryOpeningModuleTest extends TestCase
     protected function createInventoryOpening(array $overrides = []): InventoryOpening
     {
         $payload = $this->baseStorePayload($overrides);
-        $payload['business_id'] = $this->business->id;
-        $payload['total_cost'] = round(((float) $payload['quantity']) * ((float) $payload['unit_cost']), 2);
-        $payload['created_by'] = $this->owner->id;
-        $payload['updated_by'] = null;
 
-        return InventoryOpening::query()->create($payload);
+        $this->postJson('/api/inventory-openings', $payload)->assertOk();
+
+        return InventoryOpening::query()
+            ->where('business_id', $this->business->id)
+            ->where('warehouse_id', $payload['warehouse_id'])
+            ->where('product_id', $payload['product_id'])
+            ->firstOrFail();
     }
 
     protected function createWarehouse(string $name): Warehouse

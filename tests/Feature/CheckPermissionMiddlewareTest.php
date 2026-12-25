@@ -17,13 +17,13 @@ class CheckPermissionMiddlewareTest extends TestCase
         $request = Request::create('/api/users', 'POST');
         $request->setUserResolver(fn () => new class
         {
-            public function hasPermission(string $permission): bool
+            public function hasPermission(string $permission, ?int $businessId = null): bool
             {
                 return $permission === 'users.create';
             }
         });
 
-        $response = (new CheckPermission())->handle(
+        $response = (new CheckPermission)->handle(
             $request,
             fn () => response()->json(['ok' => true]),
             'users',
@@ -42,13 +42,13 @@ class CheckPermissionMiddlewareTest extends TestCase
         $request = Request::create('/api/users', 'POST');
         $request->setUserResolver(fn () => new class
         {
-            public function hasPermission(string $permission): bool
+            public function hasPermission(string $permission, ?int $businessId = null): bool
             {
                 return $permission === 'users_add';
             }
         });
 
-        $response = (new CheckPermission())->handle(
+        $response = (new CheckPermission)->handle(
             $request,
             fn () => response()->json(['ok' => true]),
             'users',
@@ -67,13 +67,13 @@ class CheckPermissionMiddlewareTest extends TestCase
         $request = Request::create('/api/users', 'POST');
         $request->setUserResolver(fn () => new class
         {
-            public function hasPermission(string $permission): bool
+            public function hasPermission(string $permission, ?int $businessId = null): bool
             {
                 return false;
             }
         });
 
-        $response = (new CheckPermission())->handle(
+        $response = (new CheckPermission)->handle(
             $request,
             fn () => response()->json(['ok' => true]),
             'users',

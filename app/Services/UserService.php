@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 class UserService
 {
@@ -22,8 +24,7 @@ class UserService
     public function __construct(
         private readonly UserRepository $userRepository,
         private readonly BusinessContext $businessContext,
-    ) {
-    }
+    ) {}
 
     /**
      * Tạo query danh sách user trong business.
@@ -51,9 +52,7 @@ class UserService
     /**
      * Lấy thông tin chi tiết một user trong business hiện tại.
      *
-     * @param  int  $id
      * @param  array<string, mixed>  $data
-     * @return Model
      */
     public function show(int $id, array $data): Model
     {
@@ -89,6 +88,13 @@ class UserService
          */
         return DB::transaction(function () use ($data) {
             $businessId = $this->resolveBusinessId($data);
+
+            if (($data['role'] ?? null) === 'owner' || (bool) ($data['is_owner'] ?? false)) {
+                throw ValidationException::withMessages([
+                    'role' => 'Ownership changes must use the ownership endpoint.',
+                ]);
+            }
+
             $userData = $this->extractUserAttributes($data, true);
             $userData['password'] = Hash::make($userData['password']);
             $userData['is_active'] = $userData['is_active'] ?? true;
@@ -100,7 +106,7 @@ class UserService
                 'user_id' => $user->id,
                 'role' => $data['role'] ?? 'staff',
                 'status' => $data['membership_status'] ?? 'active',
-                'is_owner' => (bool) ($data['is_owner'] ?? false),
+                'is_owner' => false,
                 'joined_at' => now(),
             ]);
 
@@ -111,7 +117,6 @@ class UserService
     /**
      * Cập nhật user.
      *
-     * @param  int  $id
      * @param  array<string, mixed>  $data
      * @return Model
      *
@@ -147,10 +152,18 @@ class UserService
             }
 
             // Thông tin user và membership là hai lớp dữ liệu khác nhau nên cần update tách biệt.
-            $membershipData = Arr::only($data, ['role', 'membership_status', 'is_owner']);
+            $membershipData = Arr::only($data, ['role', 'membership_status']);
             $normalizedMembership = [];
 
             if (array_key_exists('role', $membershipData)) {
+                $membership = $this->userRepository->findMembershipForBusiness($user, $businessId);
+
+                if ($membership->is_owner && $membershipData['role'] !== 'owner') {
+                    throw ValidationException::withMessages([
+                        'role' => 'Ownership changes must use the ownership endpoint.',
+                    ]);
+                }
+
                 $normalizedMembership['role'] = $membershipData['role'];
             }
 
@@ -163,9 +176,30 @@ class UserService
             }
 
             if ($normalizedMembership !== []) {
-                $membership = $this->userRepository->findMembershipForBusiness($user, $businessId);
+                $membership ??= $this->userRepository->findMembershipForBusiness($user, $businessId);
                 $this->userRepository->updateMembership($membership, $normalizedMembership);
             }
+
+            return $this->loadUserRelations($user, $businessId);
+        });
+    }
+
+    public function changeOwnership(int $id, array $data): Model
+    {
+        return DB::transaction(function () use ($id, $data) {
+            $businessId = $this->resolveBusinessId($data);
+            $user = $this->userRepository->findForBusinessOrFail($businessId, $id);
+            $membership = $this->userRepository->findMembershipForBusiness($user, $businessId);
+            $makeOwner = (bool) $data['is_owner'];
+            $ability = $makeOwner ? 'grantOwnership' : 'revokeOwnership';
+
+            Gate::forUser($this->businessContext->currentUser())
+                ->authorize($ability, [$membership, $businessId]);
+
+            $this->userRepository->updateMembership($membership, [
+                'is_owner' => $makeOwner,
+                'role' => $makeOwner ? 'owner' : 'manager',
+            ]);
 
             return $this->loadUserRelations($user, $businessId);
         });
@@ -174,7 +208,6 @@ class UserService
     /**
      * Xóa user khỏi business hiện tại.
      *
-     * @param  int  $id
      * @param  array<string, mixed>  $data
      * @return Model
      *
@@ -213,7 +246,6 @@ class UserService
      * Resolve `business_id` dựa trên payload và business context hiện tại.
      *
      * @param  array<string, mixed>  $data
-     * @return int
      */
     protected function resolveBusinessId(array $data = []): int
     {
@@ -223,8 +255,6 @@ class UserService
     /**
      * Load lại user kèm membership của business hiện tại.
      *
-     * @param  Model  $user
-     * @param  int  $businessId
      * @return Model
      *
      * Chỉ load membership của business hiện tại để response gọn hơn.
@@ -259,13 +289,13 @@ class UserService
         // Chỉ lấy những field được phép ghi xuống bảng `users`.
         $fields = ['name', 'email', 'password'];
 
-		// cái $allowManagementFields = true   thì cho phép thay đổi thêm phone . avatar và is_active
+        // cái $allowManagementFields = true   thì cho phép thay đổi thêm phone . avatar và is_active
         if ($allowManagementFields) {
             $fields = array_merge($fields, ['phone', 'avatar', 'is_active']);
         }
 
         $userData = Arr::only($data, $fields);
-		// kiểm tra xem key password có tồn tại hay không , và check giá trị rỗng hay không ,  => mục đích là  để check việc thay đổi mật khẩu
+        // kiểm tra xem key password có tồn tại hay không , và check giá trị rỗng hay không ,  => mục đích là  để check việc thay đổi mật khẩu
         if (array_key_exists('password', $userData) && blank($userData['password'])) {
             unset($userData['password']);
         }

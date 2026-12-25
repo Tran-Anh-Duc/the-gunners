@@ -35,6 +35,20 @@ class BusinessContext
      */
     public function currentMembership(): ?BusinessUser
     {
+        $resolvedBusinessId = $this->requestBusinessId();
+
+        if ($resolvedBusinessId !== null) {
+            $user = $this->currentUser();
+
+            if (! $user) {
+                return null;
+            }
+
+            return $user->activeBusinessMemberships()
+                ->where('business_id', $resolvedBusinessId)
+                ->first();
+        }
+
         if (app()->bound('jwt_active_membership')) {
             /** @var BusinessUser $membership */
             $membership = app('jwt_active_membership');
@@ -77,6 +91,18 @@ class BusinessContext
      */
     public function resolveBusinessId(?int $requestedBusinessId = null): int
     {
+        $cachedBusinessId = $this->requestBusinessId();
+
+        if ($cachedBusinessId !== null) {
+            if ($requestedBusinessId !== null && $requestedBusinessId !== $cachedBusinessId) {
+                throw ValidationException::withMessages([
+                    'business_id' => 'Business context cannot change during a request.',
+                ]);
+            }
+
+            return $cachedBusinessId;
+        }
+
         /**
          * Đây là điểm trung tâm của cơ chế multi-tenant.
          *
@@ -94,7 +120,7 @@ class BusinessContext
             $membershipBusinessId = (int) $membership->business_id;
 
             if ($requestedBusinessId === null || $requestedBusinessId === $membershipBusinessId) {
-                return $membershipBusinessId;
+                return $this->setRequestBusinessId($membershipBusinessId);
             }
         }
 
@@ -111,24 +137,45 @@ class BusinessContext
                     ]);
                 }
 
-                return $requestedBusinessId;
+                return $this->setRequestBusinessId($requestedBusinessId);
             }
 
             // Không gửi business_id thì tự rơi về business active đầu tiên của user.
             $defaultBusinessId = $user->activeBusinessMemberships()->value('business_id');
 
             if ($defaultBusinessId !== null) {
-                return (int) $defaultBusinessId;
+                return $this->setRequestBusinessId((int) $defaultBusinessId);
             }
         }
 
         if ($requestedBusinessId !== null) {
             // Cho phép test hoặc script nội bộ đẩy business_id trực tiếp mà không cần user đăng nhập.
-            return $requestedBusinessId;
+            return $this->setRequestBusinessId($requestedBusinessId);
         }
 
         throw ValidationException::withMessages([
             'business_id' => 'Business context is required.',
         ]);
+    }
+
+    protected function requestBusinessId(): ?int
+    {
+        if (! app()->bound('request')) {
+            return null;
+        }
+
+        $request = app('request');
+        $businessId = $request->attributes->get('business_context_id');
+
+        return $businessId === null ? null : (int) $businessId;
+    }
+
+    protected function setRequestBusinessId(int $businessId): int
+    {
+        if (app()->bound('request')) {
+            app('request')->attributes->set('business_context_id', $businessId);
+        }
+
+        return $businessId;
     }
 }

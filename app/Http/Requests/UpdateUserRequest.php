@@ -7,8 +7,10 @@ use Illuminate\Validation\Rule;
 /**
  * Validate cập nhật user và membership.
  *
- * Email vẫn unique trên toàn hệ thống,
- * còn `role`, `status`, `is_owner` là dữ liệu theo business.
+ * Email vẫn unique trên toàn hệ thống.
+ *
+ * Ownership không thuộc luồng update thông thường; thao tác này dùng policy
+ * và endpoint riêng.
  */
 class UpdateUserRequest extends BaseBusinessRequest
 {
@@ -16,7 +18,7 @@ class UpdateUserRequest extends BaseBusinessRequest
      * Rule cập nhật user/membership.
      *
      * Email vẫn unique trên bảng `users` toàn hệ thống.
-     * `role/status/is_owner` là dữ liệu của membership trong business.
+     * Role thông thường chỉ được chuyển giữa manager và staff.
      */
     public function rules(): array
     {
@@ -50,20 +52,13 @@ class UpdateUserRequest extends BaseBusinessRequest
                 'string',
                 'max:255',
             ],
-            'role' => [
-                'nullable',
-                'string',
-                Rule::in(['owner', 'manager', 'staff']),
-            ],
+            'role' => ['nullable', 'string', Rule::in(['manager', 'staff'])],
             'membership_status' => [
                 'nullable',
                 'string',
                 Rule::in(['active', 'invited', 'inactive']),
             ],
-            'is_owner' => [
-                'nullable',
-                'boolean',
-            ],
+            'is_owner' => ['prohibited'],
             'is_active' => [
                 'nullable',
                 'boolean',

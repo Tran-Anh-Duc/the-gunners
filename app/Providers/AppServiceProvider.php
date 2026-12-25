@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\BusinessUser;
+use App\Policies\BusinessUserPolicy;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 
@@ -14,6 +17,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Gate::policy(BusinessUser::class, BusinessUserPolicy::class);
         $this->guardDestructiveDatabaseCommands();
     }
 

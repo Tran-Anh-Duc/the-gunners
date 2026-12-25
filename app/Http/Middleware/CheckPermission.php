@@ -1,6 +1,9 @@
 <?php
+
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Support\BusinessContext;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,6 +18,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class CheckPermission
 {
+    public function __construct(
+        private readonly ?BusinessContext $businessContext = null,
+    ) {}
+
     public function handle(Request $request, Closure $next, string $module, string $action): Response
     {
         // User đã được xác thực ở lớp middleware JWT/Auth trước khi vào đây.
@@ -24,9 +31,19 @@ class CheckPermission
             return response()->json(['error' => 'Forbidden'], 403);
         }
 
+        $requestedBusinessId = $request->input('business_id', $request->query('business_id'));
+        $contextUser = ($this->businessContext ?? app(BusinessContext::class))->currentUser();
+        $businessId = null;
+
+        if ($contextUser instanceof User || $requestedBusinessId !== null) {
+            $businessId = ($this->businessContext ?? app(BusinessContext::class))->resolveBusinessId(
+                $requestedBusinessId === null ? null : (int) $requestedBusinessId,
+            );
+        }
+
         foreach ($this->candidatePermissionNames($module, $action) as $permissionName) {
             // Chỉ cần khớp một tên quyền là cho phép request đi tiếp.
-            if ($user->hasPermission($permissionName)) {
+            if ($user->hasPermission($permissionName, $businessId)) {
                 return $next($request);
             }
         }
