@@ -14,7 +14,7 @@
 - Tenant context dùng `app/Support/BusinessContext.php`.
 - Background inventory job là `app/Jobs/ProcessWarehouseDocumentInventory.php`.
 - Events/listeners và console command nghiệp vụ chưa được xác nhận; `routes/console.php` chỉ có `inspire`.
-- Frontend hiện có Blade views, Vite, Tailwind và Axios bootstrap; chưa có Vue/TypeScript/Pinia/router implementation.
+- Frontend gồm hai phần: Blade views với Laravel Vite/Tailwind/Axios trong `resources/`, và Vue/TypeScript/Pinia/Vue Router application độc lập trong `frontend/`.
 
 ## Dependency direction
 

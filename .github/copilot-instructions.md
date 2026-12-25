@@ -5,6 +5,7 @@
 - Với task ảnh hưởng đồng thời business, architecture và deployment, đọc `docs/documentation-audit/README.md` cùng findings/traceability liên quan.
 - Inspect source và tests lân cận trước khi implementation. Không invent function, model, field, endpoint, package hoặc infrastructure.
 - Dùng pattern hiện tại: API route/middleware → Form Request → Service → Repository → Model → Transformer/ApiResponse khi module cần các tầng đó; không tạo tầng thừa.
+- Frontend Vue/TypeScript/Pinia nằm trong `frontend/`; Blade/Laravel Vite assets cũ vẫn nằm trong `resources/`.
 - Mọi business-scoped read/write phải qua `BusinessContext`, tenant-scoped query và authorization; không tin `business_id` client hoặc frontend permission.
 - Inventory phải giữ append-only movement, snapshot/ledger invariant, transaction, lock protocol, idempotency và fencing behavior.
 - Giữ API contract, business rules và file scope; không rewrite unrelated code, secrets, migrations, Docker hoặc dependencies ngoài yêu cầu.

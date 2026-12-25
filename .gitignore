@@ -13,6 +13,14 @@
 /.zed
 /auth.json
 /node_modules
+/frontend/node_modules
+/frontend/dist
+/frontend/.env
+/frontend/.env.*
+!/frontend/.env.example
+/frontend/.idea
+/frontend/.vscode
+/frontend/*.tsbuildinfo
 /public/build
 /public/hot
 /public/storage

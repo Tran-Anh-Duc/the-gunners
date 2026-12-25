@@ -43,6 +43,19 @@ Mục tiêu là bảo đảm code, dependency, migration, image và quy trình v
 - [Rollback và recovery](rollback-and-recovery.md)
 - [Checklist release Production đầu tiên](first-production-release.md)
 
+## Monorepo frontend
+
+Vue frontend nằm trong `frontend/` và có dependency/build lifecycle riêng với Laravel Blade assets:
+
+```bash
+cd frontend
+npm ci
+npm run type-check
+npm run build
+```
+
+Dockerfile hiện tại vẫn build Laravel root assets bằng `vite.config.js`; việc serve `frontend/dist` trong production cần một deployment design được xác nhận riêng. Dev frontend dùng `VITE_API_URL` và phải kiểm tra CORS khi chạy khác origin với API.
+
 ## Quy tắc khi thêm module
 
 Mỗi module mới phải ghi nhận trước khi merge:

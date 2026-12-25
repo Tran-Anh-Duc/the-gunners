@@ -49,6 +49,34 @@ services:
       - ./vite.config.js:/var/www/html/vite.config.js
       - app_storage:/var/www/html/storage
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >
+        if [ ! -x node_modules/.bin/vite ] ||
+        [ package.json -nt node_modules/.package-lock.json ] ||
+        [ package-lock.json -nt node_modules/.package-lock.json ];
+        then npm ci --prefer-offline --no-audit --no-fund;
+        fi;
+        exec npm run dev -- --host 0.0.0.0
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:18080/api}
+      VITE_APP_NAME: ${VITE_APP_NAME:-The Gunners}
+    ports:
+      - "5173:5173"
+    restart: unless-stopped
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+
   db:
     image: mysql:8.0
     command: --default-authentication-plugin=mysql_native_password
@@ -84,4 +112,5 @@ services:
 
 volumes:
   app_storage:
+  frontend_node_modules:
   mysql_data:

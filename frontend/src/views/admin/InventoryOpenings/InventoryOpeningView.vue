@@ -8,7 +8,7 @@ import dayjs from 'dayjs'
 import type {
 	InventoryOpeningGroup,
 	InventoryOpeningTableRow,
-	InventoryOpeningForm, InventoryOpening
+	InventoryOpeningForm
 } from '@/types/inventoryOpening.ts'
 import type { Pagination } from '@/types/pagination.ts'
 import {
@@ -17,10 +17,13 @@ import {
 	showInventoryOpeningApi,
 	updateInventoryOpeningApi
 } from '@/api/inventoryOpening.api.ts'
-import type { Product } from '@/types/product.ts'
+import type { ProductOption } from '@/types/product.ts'
 import type { Warehouse } from '@/types/warehouse.ts'
-import { getProductList } from '@/api/product.api.ts'
-import { getWarehouseList } from '@/api/warehouse.api.ts'
+import { getProductOptions } from '@/api/product.api.ts'
+import { getWarehouseOptions } from '@/api/warehouse.api.ts'
+
+type WarehouseOption = Pick<Warehouse, 'id' | 'code' | 'name'>
+
 const isMobile = ref(false)
 
 const loading = ref(false)
@@ -56,9 +59,9 @@ const tableRows = computed<InventoryOpeningTableRow[]>(() => {
 			row_type: 'warehouse_summary',
 			row_key: `warehouse-${group.warehouse_id}`,
 			warehouse_id: group.warehouse_id,
-			warehouse_code: group.warehouse.code,
-			warehouse_name: group.warehouse.name,
-			opening_date: group.opening_date,
+			warehouse_code: group.warehouse?.code ?? '',
+			warehouse_name: group.warehouse?.name ?? '',
+			opening_date: group.opening_date ?? undefined,
 			total_quantity: group.total_quantity,
 			warehouse_total_cost: group.total_cost,
 		})
@@ -96,15 +99,15 @@ const fetchInventoryOpenings = async () => {
 
 	try {
 		const res = await getInventoryOpeningsList({
+			...searchForm,
 			page: pagination.page,
 			per_page: pagination.pageSize,
 		})
 		const data = res.data.data
 		inventoryOpeningGroups.value = data.items || []
-		pagination.current_page = data.current_page || 1
-		pagination.per_page = data.per_page || searchForm.per_page
+		pagination.page = data.current_page || 1
+		pagination.pageSize = data.per_page || searchForm.per_page
 		pagination.total = data.total || 0
-		pagination.last_page = data.last_page || 1
 	} catch (error) {
 		ElMessage.error('Không thể tải danh sách tồn đầu kỳ.')
 	} finally {
@@ -141,10 +144,10 @@ const handleCreate = () => {
 	drawerVisible.value = true
 }
 
-const warehouse_options = ref<Warehouse[]>([])
+const warehouse_options = ref<WarehouseOption[]>([])
 const warehouse_loading = ref(false)
 
-const product_options = ref<Product[]>([])
+const product_options = ref<ProductOption[]>([])
 const product_loading = ref(false)
 
 const formatMoney = (value: number | string | null | undefined): string => {
@@ -161,12 +164,11 @@ const handleSearchWarehouse = async (query: string) => {
 	warehouse_loading.value = true
 
 	try {
-		const res = await getWarehouseList({
+		const res = await getWarehouseOptions({
 			name: query,
-			is_option: 1,
 		})
 
-		warehouse_options.value = res.data.data || []
+		warehouse_options.value = res.data.data
 	} finally {
 		warehouse_loading.value = false
 	}
@@ -176,12 +178,11 @@ const handleSearchProduct = async (query: string) => {
 	product_loading.value = true
 
 	try {
-		const res = await getProductList({
+		const res = await getProductOptions({
 			name: query,
-			is_option: 1,
 		})
 
-		product_options.value = res.data.data || []
+		product_options.value = res.data.data
 	} finally {
 		product_loading.value = false
 	}
@@ -232,7 +233,11 @@ const handleSubmit = async () => {
 const editingId = ref<number | null>(null)
 const drawerLoading = ref(false)
 
-const handleEdit = async (row: InventoryOpening) => {
+const handleEdit = async (row: InventoryOpeningTableRow) => {
+	if (row.opening_id === undefined) {
+		return
+	}
+
 	const id = row.opening_id
 	drawerMode.value = 'edit'
 	editingId.value = id
@@ -247,12 +252,12 @@ const handleEdit = async (row: InventoryOpening) => {
 		console.log('warehouse:', data.warehouse)
 		console.log('product:', data.product)
 		Object.assign(form, {
-			warehouse_id: data.warehouse_id,
+			warehouse_id: data.warehouse_id ?? undefined,
 			product_id: data.product_id,
 			product_name: data.product_name,
 			unit_id: data.unit_id,
 			unit_name: data.unit_name,
-			opening_date: data.opening_date,
+			opening_date: data.opening_date ?? '',
 			quantity: Number(data.quantity || 0),
 			unit_cost: Number(data.unit_cost || 0),
 			note: data.note ?? null,
@@ -263,11 +268,22 @@ const handleEdit = async (row: InventoryOpening) => {
 		}
 
 		if (data.product) {
-			product_options.value = [data.product]
+			product_options.value = [
+				{
+					id: data.product.id,
+					name: data.product.name,
+					sku: data.product.code,
+					unit_id: data.unit_id,
+				},
+			]
 		}
 	} finally {
 		drawerLoading.value = false
 	}
+}
+
+const handleDelete = (_row: InventoryOpeningTableRow) => {
+	ElMessage.warning('Chức năng xóa chưa được triển khai.')
 }
 
 const checkMobile = () => {
@@ -635,11 +651,11 @@ onUnmounted(() => {
 			class="inventory-opening-mobile-card"
 		>
 			<div class="mobile-warehouse-name">
-				{{ group.warehouse.name }}
+				{{ group.warehouse?.name || '--' }}
 			</div>
 
 			<div class="mobile-warehouse-code">
-				{{ group.warehouse.code }} · {{ group.opening_date }}
+				{{ group.warehouse?.code || '--' }} · {{ group.opening_date || '--' }}
 			</div>
 
 			<div class="mobile-summary">

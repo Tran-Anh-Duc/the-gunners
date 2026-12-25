@@ -9,6 +9,14 @@ export const getWarehouseList = (params: WarehouseListParams) => {
     params
   })
 }
+export const getWarehouseOptions = (params: Omit<WarehouseListParams, 'is_option'>) => {
+  return api.get<ApiResponse<Pick<Warehouse, 'id' | 'code' | 'name'>[]>>(`${DOMAIN}`, {
+    params: {
+      ...params,
+      is_option: 1,
+    },
+  })
+}
 export const showWarehouseApi = (id: number) => {
   return api.get<ApiResponse<Warehouse>>(`${DOMAIN}/${id}`)
 }

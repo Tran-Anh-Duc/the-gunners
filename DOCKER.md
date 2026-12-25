@@ -39,7 +39,8 @@ docker compose exec app php artisan db:seed --force
 
 6. Mo ung dung
 
-- App: http://localhost:18080
+- Frontend Vue: http://localhost:5173
+- App/API: http://localhost:18080
 - phpMyAdmin: http://localhost:18081
 - MySQL tu may host: `127.0.0.1:13307`
 
@@ -105,6 +106,21 @@ docker compose -f docker-compose.yml -f docker-compose.aiven.yml exec \
 
 Chi dung cach nay khi ban chac chan muon xoa du lieu remote.
 
+## Chạy Vue frontend trong Docker
+
+`docker compose up --build -d` khởi động cả Laravel backend và Vue Vite dev server.
+
+- Frontend Vue: http://localhost:5173
+- Backend/API: http://localhost:18080 và http://localhost:18080/api
+- Vite bind `0.0.0.0:5173` và bật polling để hỗ trợ hot reload qua bind mount.
+- Source `./frontend` được mount vào `/app`.
+- `frontend_node_modules` là named volume riêng, không dùng `frontend/node_modules` trên host.
+- Frontend giữ API URL browser-facing là `http://localhost:18080/api`; không dùng hostname Docker nội bộ.
+
+Dependency được cài tự động bằng `npm ci` theo `frontend/package-lock.json` khi named volume chưa có Vite hoặc lock/package thay đổi.
+
+Laravel image vẫn build và phục vụ Blade/Laravel Vite assets từ root; service `frontend` chỉ phục vụ Vue development server.
+
 ## Khi sua code trong Docker
 
 Service `app` da mount cac thu muc code chinh tu workspace, nen phan lon thay doi PHP se duoc cap nhat ngay ma khong can rebuild.
@@ -113,8 +129,10 @@ Ban van can rebuild neu thay doi:
 
 - `Dockerfile`
 - dependency PHP
-- dependency Node
+- dependency Node root/Laravel Vite
 - bat ky thu gi duoc bake san vao image
+
+Thay đổi dependency hoặc build configuration trong `frontend/` sẽ được service frontend phát hiện qua `package.json`/`package-lock.json` và chạy lại `npm ci`. Việc đưa Vue build vào production image là một quyết định deployment riêng và chưa được tự động thay đổi trong migration này.
 
 ## Cach chay test
 

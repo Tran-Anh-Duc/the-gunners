@@ -2,16 +2,17 @@
 
 ## Trạng thái thực tế
 
-Repository hiện **chưa có Vue component, TypeScript source, Pinia store, Vue Router hoặc frontend test framework**. `package.json` chỉ xác nhận Vite 7, Tailwind CSS 4, Laravel Vite plugin, Axios và `concurrently`; `resources/js/app.js` chỉ import `bootstrap.js`, còn `bootstrap.js` cấu hình Axios global.
+Repository là monorepo. Vue frontend độc lập nằm tại `frontend/` và có Vue 3, TypeScript, Pinia, Vue Router, Element Plus, Axios và Vite. Blade view và Laravel Vite assets hiện có vẫn nằm tại `resources/` và dùng cấu hình root `vite.config.js`.
 
-Các Blade view hiện có nằm tại `resources/views`. Vì vậy không được mô tả hoặc triển khai module mới như thể Vue/Pinia/router đã tồn tại.
+Frontend Vue được build/chạy từ `frontend/`; không trộn entrypoint Vue vào Laravel Blade assets nếu task không yêu cầu rõ.
 
 ## Quy tắc hiện tại
 
 - Frontend hiện tại dùng Blade/Vite/Tailwind theo file thực tế.
 - Gọi API qua Axios nếu module frontend cần API; giữ header `X-Requested-With` và auth flow theo backend hiện có.
-- Không thêm Vue/TypeScript/Pinia/router hoặc component library mới chỉ vì sở thích; đó là quyết định kiến trúc cần team confirmation.
-- Không tạo lockfile/package/dependency mới trong task không yêu cầu frontend.
+- Dependency frontend phải được khai báo trong `frontend/package.json` và khóa bởi `frontend/package-lock.json`.
+- Không đưa `frontend/node_modules`, `frontend/dist` hoặc `.env` local vào Git.
+- API URL frontend lấy từ `frontend/.env*` qua `VITE_API_URL`; không hardcode URL trong component/API module.
 
 ## Khi Vue được phê duyệt
 
@@ -45,4 +46,4 @@ Frontend phải consume contract hiện tại; không tự đổi `data` thành 
 
 ## Legacy và phần chưa xác nhận
 
-Không có bằng chứng hiện tại cho i18n frontend riêng, Vue router, Pinia, form library, table library hoặc modal/drawer library. Khi thêm một trong các thành phần này, phải ghi quyết định dependency, folder convention, build/test impact và cập nhật tài liệu trước khi nhân rộng.
+Frontend Vue hiện chưa có frontend test framework được xác nhận. Khi thêm test framework, i18n hoặc thay đổi build/deployment topology, phải ghi quyết định dependency, folder convention, build/test impact và cập nhật tài liệu trước khi nhân rộng.

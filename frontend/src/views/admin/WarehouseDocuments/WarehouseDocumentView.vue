@@ -11,6 +11,8 @@ import type {
 	WarehouseDocumentListParams,
 	WarehouseDocumentSearchForm,
 } from '@/types/WarehouseDocument.ts'
+import type { ProductOption } from '@/types/product.ts'
+import type { Warehouse } from '@/types/warehouse.ts'
 import type { Pagination } from '@/types/pagination.ts'
 import {
 	createWarehouseDocumentApi,
@@ -18,9 +20,9 @@ import {
 	showWarehouseDocumentApi,
 	updateWarehouseDocumentApi,
 } from '@/api/warehouseDocument.api.ts'
-import { getProductList } from '@/api/product.api.ts'
+import { getProductOptions } from '@/api/product.api.ts'
 import dayjs from 'dayjs'
-import { getWarehouseList } from '@/api/warehouse.api.ts'
+import { getWarehouseOptions } from '@/api/warehouse.api.ts'
 
 const isMobile = ref(false)
 
@@ -112,10 +114,14 @@ const handlePageChange = (page: number) => {
 	fetchWarehouseDocuments()
 }
 
-const handleAction = async (payload: { key: string; row: Record<string, any> }) => {
+const handleAction = async (payload: { key: string; row: Record<string, unknown> }) => {
 	if (payload.key === 'edit' || payload.key === 'view') {
+		const id = payload.row.id
+		if (typeof id !== 'number') {
+			return
+		}
 		modalMode.value = payload.key
-		await getWarehouseDocumentDetail(payload.row.id)
+		await getWarehouseDocumentDetail(id)
 		showDrawer.value = true
 		return
 	}
@@ -187,6 +193,7 @@ const fetchWarehouseDocuments = async () => {
 }
 const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentFormRequest => {
 	return {
+		id: data.id,
 		business_id: data.business_id ?? null,
 		document_code: data.document_code ?? '',
 		document_type:
@@ -195,7 +202,7 @@ const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentF
 				: 'import',
 
 		warehouse_id: data.warehouse?.id ?? null,
-		warehouse_name: data.warehouse.name ?? null,
+		warehouse_name: data.warehouse?.name ?? null,
 		document_date: dayjs(data.document_date, 'DD/MM/YYYY HH:mm').format('YYYY-MM-DD HH:mm:ss'),
 		status:
 			data.status === 'draft' || data.status === 'confirmed' || data.status === 'cancelled'
@@ -206,7 +213,7 @@ const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentF
 		approver_name: data.approver?.name ?? '',
 		approved_by: data.approver?.id ?? null,
 		approved_at: data.approved_at ?? null,
-		creator_name: data.creator.name ?? null,
+		creator_name: data.creator?.name ?? null,
 		created_at: data.created_at ?? null,
 		updated_at: data.updated_at ?? null,
 		subtotal_amount: Number(data.subtotal_amount ?? 0),
@@ -227,8 +234,26 @@ const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentF
 						tax_price: Number(item.tax_price ?? 0),
 						total_price: Number(item.total_price ?? 0),
 						note: item.note ?? null,
-						product_options: [],
+						product_options: item.product
+							? [
+									{
+										id: item.product.id,
+										sku: item.product.sku,
+										name: item.product.name,
+										unit_id: item.unit_id,
+										unit: item.unit
+											? {
+													id: item.unit.id,
+													code: item.unit.code,
+													name: item.unit.name,
+												}
+											: undefined,
+									},
+								]
+							: [],
 						product_loading: false,
+						warehouse_options: [],
+						warehouse_loading: false,
 					}))
 				: [createDefaultWarehouseDocumentDetail()],
 	}
@@ -262,10 +287,8 @@ const handleSubmit = async () => {
 			document_type: form.document_type,
 			warehouse_id: form.warehouse_id,
 			document_date: form.document_date,
-			status: form.status,
 			reference_code: form.reference_code,
 			note: form.note,
-			is_price_includes_tax: form.is_price_includes_tax ?? false,
 			details: form.details.map((d) => ({
 				product_id: d.product_id,
 				product_name: d.product_name,
@@ -306,36 +329,35 @@ const handleSubmit = async () => {
 	}
 }
 
-//getProductList
-const handleSearchProduct = async (name: string, row: any) => {
+// product options
+const handleSearchProduct = async (name: string, row: WarehouseDocumentFormDetail) => {
 	if (!name || !name.trim()) {
 		row.product_options = []
 		return
 	}
 	try {
 		row.product_loading = true
-		const res = await getProductList({
+		const res = await getProductOptions({
 			name,
-			is_option: 1,
 		})
-		row.product_options = res.data.data || []
+		row.product_options = res.data.data
 	} catch (error) {
 		console.error(error)
 	} finally {
 		row.product_loading = false
 	}
 }
-const handleSelectProduct = (productId: number | null, row: any) => {
-	const product = row.product_options.find((item: any) => item.id === productId)
+const handleSelectProduct = (productId: number | null, row: WarehouseDocumentFormDetail) => {
+	const product = row.product_options.find((item: ProductOption) => item.id === productId)
 	if (!product) return
 	row.product_id = product.id
 	row.product_name = product.name
-	row.unit_id = product.unit?.id ?? null
+	row.unit_id = product.unit?.id ?? product.unit_id
 	row.unit_name = product.unit?.name ?? ''
 	row.unit_price = Number(product.sale_price || 0)
 }
 const warehouse_loading = ref(false)
-const warehouse_options = ref([])
+const warehouse_options = ref<Pick<Warehouse, 'id' | 'code' | 'name'>[]>([])
 const handleSearchWarehouse = async (name: string) => {
 	if (!name || !name.trim()) {
 		warehouse_options.value = []
@@ -344,11 +366,10 @@ const handleSearchWarehouse = async (name: string) => {
 	try {
 		warehouse_loading.value = true
 
-		const res = await getWarehouseList({
+		const res = await getWarehouseOptions({
 			name,
-			is_option: 1,
 		})
-		warehouse_options.value = res.data.data || []
+		warehouse_options.value = res.data.data
 	} catch (error) {
 		console.error(error)
 		warehouse_options.value = []
@@ -824,7 +845,7 @@ onUnmounted(() => {
 							<el-table-column label="Sản phẩm" min-width="220">
 								<template #default="{ row }">
 									<el-select
-										v-model="row.product_name"
+										v-model="row.product_id"
 										filterable
 										remote
 										clearable

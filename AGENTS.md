@@ -8,7 +8,7 @@
 - Backend/API: đọc `architecture.md`, `backend-laravel.md`, `api-design.md`, `security-and-multitenancy.md`, `testing.md`.
 - Database/inventory: đọc thêm `database.md` và `docs/deployment/database-migration-strategy.md`.
 - Cross-cutting business/architecture/deployment task: đọc thêm `docs/documentation-audit/README.md` và findings/traceability liên quan nếu đã có.
-- Frontend: đọc `frontend-vue.md`; kiểm tra implementation thực tế vì repository hiện chưa có Vue/TypeScript/Pinia.
+- Frontend: đọc `frontend-vue.md`; source Vue/TypeScript/Pinia nằm trong `frontend/`, còn Blade/Vite assets cũ vẫn nằm trong `resources/`.
 - Luôn inspect module lân cận, route, middleware, request, service, repository, model và tests trước khi coding.
 - Phân biệt preferred, legacy và approved exception; không copy code cũ mù quáng và không tự thay kiến trúc.
 - Giữ tenant isolation, authorization, API contracts, inventory ledger/snapshot invariants và transaction boundaries.

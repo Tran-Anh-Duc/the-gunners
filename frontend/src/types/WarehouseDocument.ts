@@ -1,4 +1,7 @@
 
+import type { ProductOption } from '@/types/product.ts'
+import type { Warehouse } from '@/types/warehouse.ts'
+
 export interface WarehouseDocumentListParams {
 	page?: number
 	per_page?: number
@@ -27,7 +30,7 @@ export interface UserBasic {
 
 export interface ProductBasic {
 	id: number
-	sku: string
+	sku: string | null
 	name: string
 }
 
@@ -51,8 +54,8 @@ export interface WarehouseDocumentDetail {
 	tax_price: string
 	total_price: string
 	note: string | null
-	product: ProductBasic
-	unit: UnitBasic
+	product: ProductBasic | null
+	unit: UnitBasic | null
 	created_at: string
 	updated_at: string
 }
@@ -69,8 +72,8 @@ export interface WarehouseDocument {
 	tax_amount: string
 	total_amount: string
 	note: string | null
-	warehouse: WarehouseBasic
-	creator: UserBasic
+	warehouse: WarehouseBasic | null
+	creator: UserBasic | null
 	updater: UserBasic | null
 	approver: UserBasic | null
 	approved_at: string | null
@@ -100,14 +103,14 @@ export interface WarehouseDocumentFormDetail {
 	tax_price: number
 	total_price: number
 	note: string | null
-	product_options: any[]
+	product_options: ProductOption[]
 	product_loading: boolean
-	warehouse_options: [],
-	warehouse_loading: boolean,
+	warehouse_options: Warehouse[]
+	warehouse_loading: boolean
 }
 
 export interface WarehouseDocumentFormRequest {
-	id: number
+	id: number | null
 	business_id: number | null
 	document_code: string
 	document_type: 'import' | 'export' | ''
@@ -130,6 +133,30 @@ export interface WarehouseDocumentFormRequest {
 	total_amount: number
 
 	details: WarehouseDocumentFormDetail[]
+}
+
+export type WarehouseDocumentDetailPayload = Pick<
+	WarehouseDocumentFormDetail,
+	| 'product_id'
+	| 'product_name'
+	| 'unit_id'
+	| 'unit_name'
+	| 'quantity'
+	| 'unit_price'
+	| 'subtotal'
+	| 'tax_rate'
+	| 'tax_price'
+	| 'total_price'
+	| 'note'
+>
+
+export interface WarehouseDocumentPayload {
+	document_type: WarehouseDocumentFormRequest['document_type']
+	warehouse_id: number | null
+	document_date: string
+	reference_code: string | null
+	note: string | null
+	details: WarehouseDocumentDetailPayload[]
 }
 export interface WarehouseDocumentSearchForm {
 	document_code: string

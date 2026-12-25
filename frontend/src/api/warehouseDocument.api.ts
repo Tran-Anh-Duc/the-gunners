@@ -4,7 +4,7 @@ import type {
 	WarehouseDocumentListData,
 	WarehouseDocumentListParams,
 	WarehouseDocument,
-	WarehouseDocumentFormRequest
+	WarehouseDocumentPayload
 } from '@/types/WarehouseDocument.ts'
 
 const DOMAIN = 'warehouse-documents'
@@ -17,10 +17,10 @@ export const getWarehouseDocumentList = (params: WarehouseDocumentListParams) =>
 export const showWarehouseDocumentApi = (id:number) => {
 	return api.get<ApiResponse<WarehouseDocument>>(`${DOMAIN}/${id}`)
 }
-export const createWarehouseDocumentApi = (data: WarehouseDocumentFormRequest) => {
+export const createWarehouseDocumentApi = (data: WarehouseDocumentPayload) => {
 	return api.post<ApiResponse<WarehouseDocument>>(`${DOMAIN}`,data)
 }
-export const updateWarehouseDocumentApi = (id:number,data:WarehouseDocumentFormRequest) => {
+export const updateWarehouseDocumentApi = (id:number,data:WarehouseDocumentPayload) => {
 	return api.put<ApiResponse<WarehouseDocument>>(`${DOMAIN}/${id}`,data)
 }
 

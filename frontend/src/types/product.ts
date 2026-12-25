@@ -35,6 +35,16 @@ export interface Product {
 	category?: Category
 }
 
+export interface ProductOption {
+	id: number
+	sku?: string | null
+	name: string
+	unit_id: number
+	category_id?: number
+	sale_price?: number | null
+	unit?: Pick<Unit, 'id' | 'code' | 'name'>
+}
+
 export interface ProductFormRequest {
 	unit_id?: number
 	category_id?: number

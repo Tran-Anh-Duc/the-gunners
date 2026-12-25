@@ -93,17 +93,18 @@ Nếu thay đổi PHP extension hoặc Dockerfile, phải rebuild image; mount s
 
 ## 5. Node và frontend
 
-`Dockerfile` dùng Node 20 ở build stage và chạy `npm run build`. Frontend dùng Vite 7, Tailwind CSS 4 và Laravel Vite plugin.
+Dockerfile root dùng Node 20 ở build stage cho Laravel Blade/Vite assets. Vue frontend độc lập nằm tại `frontend/`, yêu cầu Node `^20.19.0 || >=22.12.0`, và dùng Vite 7, Vue 3, TypeScript, Pinia, Vue Router và Element Plus.
 
-Repository hiện chưa có `package-lock.json`, `yarn.lock` hoặc `pnpm-lock.yaml`. Vì vậy việc reproducible frontend install hiện chưa đạt mức Production-ready.
+Frontend có lockfile riêng tại `frontend/package-lock.json`. Release phải dùng:
 
-Quy tắc tạm thời:
+```bash
+cd frontend
+npm ci
+npm run type-check
+npm run build
+```
 
-- ghi nhận Node 20 là runtime build chuẩn;
-- không dùng `npm update` trong release;
-- image Production phải được build một lần từ commit đã test trên Dev;
-- khi thay đổi `resources`, `package.json`, `vite.config.js` hoặc `Dockerfile`, phải rebuild image;
-- `TODO: commit package-lock.json` sau khi team thống nhất npm version.
+Không commit `frontend/node_modules`, `frontend/dist` hoặc các file `.env` local. Khi thay đổi `frontend/package.json`, `frontend/package-lock.json` hoặc `frontend/vite.config.ts`, phải chạy lại frontend validation. Dockerfile root hiện chưa bake Vue `frontend/dist` vào image; production topology cần được xác nhận trước khi triển khai.
 
 ## 6. Database, cache, queue và Redis
 

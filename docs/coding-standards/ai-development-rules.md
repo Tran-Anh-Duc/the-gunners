@@ -44,7 +44,7 @@ Không phải code cũ nào cũng đúng, và không phải style mới nào cũ
 
 ## Source inspection tối thiểu
 
-Backend task phải xem route, middleware, request, controller, service, repository, model và test liên quan. Inventory task phải xem cả movement repository, stock repository, opening/document service và regression tests. Frontend task phải kiểm tra implementation thực tế; nếu không có Vue/TS/Pinia thì không được tự giả định chúng tồn tại.
+Backend task phải xem route, middleware, request, controller, service, repository, model và test liên quan. Inventory task phải xem cả movement repository, stock repository, opening/document service và regression tests. Frontend task phải kiểm tra implementation thực tế trong `frontend/` và giữ riêng với Blade/Laravel Vite assets trong `resources/`.
 
 ## Báo cáo cuối task
 

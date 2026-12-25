@@ -1,3 +1,46 @@
+# The Gunners Monorepo
+
+Repository này chứa Laravel backend và Vue frontend:
+
+```text
+the-gunners/
+├── app/                 # Laravel backend
+├── resources/           # Blade/Laravel Vite assets hiện tại
+├── frontend/            # Vue 3 + TypeScript frontend
+├── docker-compose.yml
+└── ...
+```
+
+## Chạy local
+
+Backend, database và Vue frontend:
+
+```bash
+docker compose up --build -d
+docker compose exec app php artisan migrate
+```
+
+- Frontend Vue: http://localhost:5173
+- Backend/API: http://localhost:18080 và http://localhost:18080/api
+
+Compose tự mount `frontend/`, quản lý dependency bằng named volume `frontend_node_modules` và chạy Vite với host `0.0.0.0`. Frontend development gọi API browser-facing tại `http://localhost:18080/api`. Không commit các file `.env` local; dùng `frontend/.env.example` làm mẫu.
+
+Build và kiểm tra frontend:
+
+```bash
+cd frontend
+npm run type-check
+npm run build
+```
+
+Laravel Blade/Laravel Vite assets hiện tại vẫn dùng cấu hình root `vite.config.js` và không bị thay thế bởi frontend Vue.
+
+## Git
+
+Chỉ có một Git repository tại root `the-gunners`; branch tích hợp là `dev` và remote là `origin`.
+
+---
+
 # Các lệnh Git để kiểm tra trạng thái nhánh và cập nhật
 
 Tài liệu này tổng hợp các lệnh Git quan trọng giúp bạn kiểm tra xem nhánh hiện tại đã được cập nhật mới nhất từ nhánh khác (thường là `develop`) hay chưa, đồng thời hiểu trạng thái ahead/behind giữa các nhánh.

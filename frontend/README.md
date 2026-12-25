@@ -1,4 +1,7 @@
-# the-gunners-fe
+# The Gunners Vue Frontend
+
+This application is part of the `the-gunners` monorepo and lives under `frontend/`.
+Run the commands below from this directory.
 
 This template should help get you started developing with Vue 3 in Vite.
 

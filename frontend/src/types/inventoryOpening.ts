@@ -20,8 +20,8 @@ export interface InventoryOpeningGroup {
 		id: number
 		code: string
 		name: string
-	}
-	opening_date: string
+	} | null
+	opening_date: string | null
 	total_quantity: number
 	total_cost: number
 	details: InventoryOpening[]
@@ -29,14 +29,27 @@ export interface InventoryOpeningGroup {
 
 export interface InventoryOpening {
 	id: number
+	business_id?: number
+	warehouse_id?: number
 	product_id: number
 	product_name: string
 	unit_id: number
 	unit_name: string
+	opening_date?: string | null
 	quantity: number | string
 	unit_cost: number | string
 	total_cost: number | string
 	note: string | null
+	warehouse?: {
+		id: number
+		code: string
+		name: string
+	} | null
+	product?: {
+		id: number
+		code?: string | null
+		name: string
+	} | null
 }
 
 export interface InventoryOpeningListData {
@@ -72,9 +85,9 @@ export interface InventoryOpeningTableRow {
 	product_name?: string
 	unit_id?: number
 	unit_name?: string
-	quantity?: string
-	unit_cost?: string
-	total_cost?: string
+	quantity?: number | string
+	unit_cost?: number | string
+	total_cost?: number | string
 	note?: string | null
 }
 

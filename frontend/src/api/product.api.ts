@@ -2,6 +2,7 @@ import api from '@/utils/axios.ts'
 import type { ApiResponse } from '@/types/api.ts'
 import type {
 	Product,
+	ProductOption,
 	ProductListParams,
 	ProductFormRequest,
 	ProductListData,
@@ -12,6 +13,14 @@ const DOMAIN = 'products'
 export const getProductList = (params: ProductListParams) => {
 	return api.get<ApiResponse<ProductListData>>(`${DOMAIN}`, {
 		params,
+	})
+}
+export const getProductOptions = (params: Omit<ProductListParams, 'is_option'>) => {
+	return api.get<ApiResponse<ProductOption[]>>(`${DOMAIN}`, {
+		params: {
+			...params,
+			is_option: 1,
+		},
 	})
 }
 export const showProductApi = (id: number) => {

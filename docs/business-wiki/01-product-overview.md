@@ -35,7 +35,7 @@
 - Chưa có bằng chứng về các luồng transfer, stock adjustment, kiểm kê, bán hàng hoặc mua hàng hoàn chỉnh.
 - Chưa có quyết định business cuối cùng về unit conversion, tồn âm, costing policy và master inactive.
 - Không mô tả hệ thống là FIFO, Moving Average hay một phương pháp valuation chính thức.
-- Frontend Vue/TypeScript/Pinia chưa tồn tại trong repository; wiki này không giả định có màn hình Vue.
+- Frontend Vue/TypeScript/Pinia nằm trong `frontend/`; wiki này chỉ mô tả business scope, không giả định mọi màn hình Vue đã hoàn chỉnh.
 
 ## Quan hệ giữa các module
 
