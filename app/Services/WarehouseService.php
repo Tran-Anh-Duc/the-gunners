@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Repositories\WarehouseRepository;
 use App\Support\BusinessContext;
+use App\Support\NameSlug;
 
 /**
  * Service CRUD kho.
@@ -42,6 +43,23 @@ class WarehouseService extends BaseBusinessCrudService
         }
 
         return [$businessId, $query];
+    }
+
+    protected function applySearchFilters($query, array $filters): void
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        if ($search !== '') {
+            $query->where(function ($searchQuery) use ($search) {
+                $searchQuery
+                    ->where('code', 'like', '%' . $search . '%')
+                    ->orWhere('name', 'like', '%' . $search . '%')
+                    ->orWhere('name_slug', 'like', '%' . NameSlug::from($search) . '%');
+            });
+        }
+
+        unset($filters['search']);
+        parent::applySearchFilters($query, $filters);
     }
 
     /**

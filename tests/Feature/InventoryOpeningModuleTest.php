@@ -1279,6 +1279,10 @@ class InventoryOpeningModuleTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.total', 2);
 
+        $this->getJson('/api/inventory-openings?keyword=San%20pham%204')
+            ->assertOk()
+            ->assertJsonPath('data.total', 2);
+
         $this->getJson('/api/inventory-openings?opening_date_from=2026-04-15&opening_date_to=2026-04-25')
             ->assertOk()
             ->assertJsonPath('data.total', 1)
