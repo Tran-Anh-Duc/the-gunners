@@ -1,0 +1,82 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Http\Request;
+use Tests\TestCase;
+
+class ManagementRoutePermissionTest extends TestCase
+{
+    /**
+     * Khóa contract phân quyền cho các route quản lý user.
+     *
+     * Nếu middleware bị gỡ hoặc gắn sai action, test này sẽ báo đỏ ngay.
+     */
+    public function test_user_management_routes_are_protected_by_user_permissions(): void
+    {
+        // Các route nhạy cảm phải gắn đúng middleware permission theo action.
+        $indexRoute = app('router')->getRoutes()->match(Request::create('/api/users', 'GET'));
+        $storeRoute = app('router')->getRoutes()->match(Request::create('/api/users', 'POST'));
+        $updateRoute = app('router')->getRoutes()->match(Request::create('/api/users/1', 'PUT'));
+        $deleteRoute = app('router')->getRoutes()->match(Request::create('/api/users/1', 'DELETE'));
+
+        $this->assertContains('permission:users,view', $indexRoute->gatherMiddleware());
+        $this->assertContains('permission:users,create', $storeRoute->gatherMiddleware());
+        $this->assertContains('permission:users,update', $updateRoute->gatherMiddleware());
+        $this->assertContains('permission:users,delete', $deleteRoute->gatherMiddleware());
+    }
+
+    /**
+     * Khóa contract phân quyền cho module sản phẩm.
+     */
+    public function test_product_routes_are_protected_by_product_permissions(): void
+    {
+        // `products` tách riêng khỏi `inventory` để có thể phân quyền hoặc bán module độc lập.
+        $indexRoute = app('router')->getRoutes()->match(Request::create('/api/products', 'GET'));
+        $storeRoute = app('router')->getRoutes()->match(Request::create('/api/products', 'POST'));
+        $updateRoute = app('router')->getRoutes()->match(Request::create('/api/products/1', 'PUT'));
+        $deleteRoute = app('router')->getRoutes()->match(Request::create('/api/products/1', 'DELETE'));
+        $categoryStoreRoute = app('router')->getRoutes()->match(Request::create('/api/categories', 'POST'));
+        $categoryDeleteRoute = app('router')->getRoutes()->match(Request::create('/api/categories/1', 'DELETE'));
+
+        $this->assertContains('permission:products,view', $indexRoute->gatherMiddleware());
+        $this->assertContains('permission:products,create', $storeRoute->gatherMiddleware());
+        $this->assertContains('permission:products,update', $updateRoute->gatherMiddleware());
+        $this->assertContains('permission:products,delete', $deleteRoute->gatherMiddleware());
+        $this->assertContains('permission:products,create', $categoryStoreRoute->gatherMiddleware());
+        $this->assertContains('permission:products,delete', $categoryDeleteRoute->gatherMiddleware());
+    }
+
+    /**
+     * Khóa contract phân quyền cho module inventory.
+     */
+    public function test_inventory_routes_are_protected_by_inventory_permissions(): void
+    {
+        // `inventory` hiện giữ các master data vận hành như kho và đơn vị tính.
+        $warehouseIndexRoute = app('router')->getRoutes()->match(Request::create('/api/warehouses', 'GET'));
+        $warehouseStoreRoute = app('router')->getRoutes()->match(Request::create('/api/warehouses', 'POST'));
+        $unitUpdateRoute = app('router')->getRoutes()->match(Request::create('/api/units/1', 'PUT'));
+        $unitDeleteRoute = app('router')->getRoutes()->match(Request::create('/api/units/1', 'DELETE'));
+
+        $this->assertContains('permission:inventory,view', $warehouseIndexRoute->gatherMiddleware());
+        $this->assertContains('permission:inventory,create', $warehouseStoreRoute->gatherMiddleware());
+        $this->assertContains('permission:inventory,update', $unitUpdateRoute->gatherMiddleware());
+        $this->assertContains('permission:inventory,delete', $unitDeleteRoute->gatherMiddleware());
+    }
+
+    /**
+     * Khóa contract phân quyền cho master data khách hàng và nhà cung cấp.
+     */
+    public function test_customer_and_supplier_routes_are_protected_by_their_permissions(): void
+    {
+        $customerStoreRoute = app('router')->getRoutes()->match(Request::create('/api/customers', 'POST'));
+        $customerDeleteRoute = app('router')->getRoutes()->match(Request::create('/api/customers/1', 'DELETE'));
+        $supplierIndexRoute = app('router')->getRoutes()->match(Request::create('/api/suppliers', 'GET'));
+        $supplierUpdateRoute = app('router')->getRoutes()->match(Request::create('/api/suppliers/1', 'PUT'));
+
+        $this->assertContains('permission:customers,create', $customerStoreRoute->gatherMiddleware());
+        $this->assertContains('permission:customers,delete', $customerDeleteRoute->gatherMiddleware());
+        $this->assertContains('permission:suppliers,view', $supplierIndexRoute->gatherMiddleware());
+        $this->assertContains('permission:suppliers,update', $supplierUpdateRoute->gatherMiddleware());
+    }
+}

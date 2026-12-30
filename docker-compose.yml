@@ -1,0 +1,226 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+        db:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+    environment:
+      APP_NAME: The Gunners
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: ${APP_KEY}
+      APP_URL: http://localhost:18080
+      APP_LOCALE: vi
+      APP_FALLBACK_LOCALE: en
+      LOG_CHANNEL: stack
+      LOG_LEVEL: debug
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: the_gunners
+      DB_USERNAME: the_gunners
+      DB_PASSWORD: secret
+      MYSQL_ATTR_SSL_CA: ${MYSQL_ATTR_SSL_CA:-}
+      SESSION_DRIVER: redis
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_CLIENT: phpredis
+      FILESYSTEM_DISK: local
+      JWT_SECRET: ${JWT_SECRET}
+      ALLOW_DESTRUCTIVE_DB_COMMANDS: ${ALLOW_DESTRUCTIVE_DB_COMMANDS:-false}
+      PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/chromium-no-sandbox
+    ports:
+      - "18080:80"
+    restart: unless-stopped
+    volumes:
+      - ./app:/var/www/html/app
+      - ./artisan:/var/www/html/artisan
+      - ./bootstrap:/var/www/html/bootstrap
+      - ./config:/var/www/html/config
+      - ./database:/var/www/html/database
+      - ./lang:/var/www/html/lang
+      - ./resources:/var/www/html/resources
+      - ./routes:/var/www/html/routes
+      - ./tests:/var/www/html/tests
+      - ./composer.json:/var/www/html/composer.json
+      - ./composer.lock:/var/www/html/composer.lock
+      - ./package.json:/var/www/html/package.json
+      - ./phpunit.xml:/var/www/html/phpunit.xml
+      - ./vite.config.js:/var/www/html/vite.config.js
+      - app_storage:/var/www/html/storage
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >
+        if [ ! -x node_modules/.bin/vite ] ||
+        [ package.json -nt node_modules/.package-lock.json ] ||
+        [ package-lock.json -nt node_modules/.package-lock.json ];
+        then npm ci --prefer-offline --no-audit --no-fund;
+        fi;
+        exec npm run dev -- --host 0.0.0.0
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:18080/api}
+      VITE_APP_NAME: ${VITE_APP_NAME:-The Gunners}
+    ports:
+      - "5173:5173"
+    restart: unless-stopped
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+
+  db:
+    image: mysql:8.0
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_DATABASE: the_gunners
+      MYSQL_USER: the_gunners
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: root
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    ports:
+      - "13307:3306"
+    restart: unless-stopped
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  phpmyadmin:
+    image: phpmyadmin:5-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 128M
+    ports:
+      - "18081:80"
+    restart: unless-stopped
+
+  redis:
+      image: redis:7-alpine
+      command:
+          - redis-server
+          - --appendonly
+          - "yes"
+      volumes:
+          - redis_data:/data
+      restart: unless-stopped
+      healthcheck:
+          test: [ "CMD", "redis-cli", "ping" ]
+          interval: 10s
+          timeout: 5s
+          retries: 10
+
+  queue-worker:
+      build:
+          context: .
+          dockerfile: Dockerfile
+      command:
+          - php
+          - artisan
+          - queue:work
+          - --queue=default
+          - --tries=3
+          - --timeout=120
+          - --memory=160
+      depends_on:
+          app:
+              condition: service_started
+          db:
+              condition: service_healthy
+          redis:
+              condition: service_healthy
+      environment:
+          APP_NAME: The Gunners
+          APP_ENV: local
+          APP_DEBUG: "true"
+          DB_CONNECTION: mysql
+          DB_HOST: db
+          DB_PORT: 3306
+          DB_DATABASE: the_gunners
+          DB_USERNAME: the_gunners
+          DB_PASSWORD: secret
+          SESSION_DRIVER: redis
+          CACHE_STORE: redis
+          QUEUE_CONNECTION: redis
+          REDIS_HOST: redis
+          REDIS_PORT: 6379
+          REDIS_CLIENT: phpredis
+          JWT_SECRET: ${JWT_SECRET}
+          APP_KEY: ${APP_KEY}
+          APP_LOCALE: vi
+          APP_FALLBACK_LOCALE: en
+          LOG_CHANNEL: stack
+          LOG_LEVEL: debug
+          FILESYSTEM_DISK: local
+          PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/chromium-no-sandbox
+          APP_URL: http://localhost:18080
+      restart: unless-stopped
+
+  scheduler:
+      build:
+          context: .
+          dockerfile: Dockerfile
+      command:
+          - php
+          - artisan
+          - schedule:work
+      depends_on:
+          app:
+              condition: service_started
+          db:
+              condition: service_healthy
+          redis:
+              condition: service_healthy
+      environment:
+          APP_NAME: The Gunners
+          APP_ENV: local
+          APP_DEBUG: "true"
+          DB_CONNECTION: mysql
+          DB_HOST: db
+          DB_PORT: 3306
+          DB_DATABASE: the_gunners
+          DB_USERNAME: the_gunners
+          DB_PASSWORD: secret
+          SESSION_DRIVER: redis
+          CACHE_STORE: redis
+          QUEUE_CONNECTION: redis
+          REDIS_HOST: redis
+          REDIS_PORT: 6379
+          REDIS_CLIENT: phpredis
+          JWT_SECRET: ${JWT_SECRET}
+          APP_KEY: ${APP_KEY}
+          APP_LOCALE: vi
+          APP_FALLBACK_LOCALE: en
+          LOG_CHANNEL: stack
+          LOG_LEVEL: debug
+          FILESYSTEM_DISK: local
+          PUPPETEER_EXECUTABLE_PATH: /usr/local/bin/chromium-no-sandbox
+          APP_URL: http://localhost:18080
+      restart: unless-stopped
+
+volumes:
+  app_storage:
+  frontend_node_modules:
+  mysql_data:
+  redis_data:

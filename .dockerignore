@@ -1,0 +1,16 @@
+.git
+.idea
+vendor
+node_modules
+npm-debug.log
+storage/logs/*
+storage/framework/cache/data/*
+.env
+.DS_Store
+
+
+# Environment and production secrets
+.env*
+!.env.example
+docker-compose.production.yml.bak
+.env.redis

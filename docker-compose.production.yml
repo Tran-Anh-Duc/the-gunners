@@ -1,0 +1,166 @@
+
+services:
+  db:
+    image: mysql:8.0
+    env_file:
+      - .env.db
+    command:
+      - --innodb-buffer-pool-size=192M
+      - --max-connections=30
+      - --performance-schema=OFF
+      - --table-open-cache=200
+    volumes:
+      - mysql_data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -u root -p"$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    env_file:
+      - .env.redis
+    command:
+      - sh
+      - -c
+      - 'exec redis-server --appendonly yes --maxmemory 96mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG'
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 160m
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.production
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      LOG_LEVEL: warning
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CACHE_STORE: redis
+      SESSION_DRIVER: redis
+      SESSION_CONNECTION: default
+      SESSION_STORE: redis
+      SESSION_SECURE_COOKIE: "false"
+      REDIS_CLIENT: phpredis
+      REDIS_QUEUE_RETRY_AFTER: "180"
+    expose:
+      - "80"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 384m
+
+  queue-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.production
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CACHE_STORE: redis
+      SESSION_DRIVER: redis
+      SESSION_STORE: redis
+      SESSION_SECURE_COOKIE: "false"
+      REDIS_CLIENT: phpredis
+      REDIS_QUEUE_RETRY_AFTER: "180"
+    command:
+      - php
+      - artisan
+      - queue:work
+      - --queue=default
+      - --tries=3
+      - --timeout=120
+      - --memory=160
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.production
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CACHE_STORE: redis
+      SESSION_DRIVER: redis
+      SESSION_STORE: redis
+      SESSION_SECURE_COOKIE: "false"
+      REDIS_CLIENT: phpredis
+      REDIS_QUEUE_RETRY_AFTER: "180"
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 160m
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+      args:
+        VITE_API_URL: /api
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+    mem_limit: 64m
+
+volumes:
+  mysql_data:
+  redis_data:

@@ -1,0 +1,46 @@
+FROM php:8.2-apache-bookworm
+
+ENV COMPOSER_ALLOW_SUPERUSER=1 \
+    PUPPETEER_SKIP_DOWNLOAD=true
+
+RUN apt-get update && apt-get install -y \
+    curl \
+    default-mysql-client \
+    libfreetype6-dev \
+    libicu-dev \
+    libjpeg62-turbo-dev \
+    libonig-dev \
+    libpng-dev \
+    libpq-dev \
+    libsqlite3-dev \
+    libwebp-dev \
+    libxml2-dev \
+    libzip-dev \
+    unzip \
+    zip \
+ && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+ && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl mysqli pcntl pdo_mysql zip \
+ && pecl install redis-6.4.0 \
+ && docker-php-ext-enable redis \
+ && a2enmod headers rewrite \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+COPY . .
+COPY docker/apache/000-default.conf /etc/apache2/sites-available/000-default.conf
+COPY docker/production-entrypoint.sh /usr/local/bin/app-entrypoint
+
+RUN rm -f bootstrap/cache/*.php \
+ && composer install --prefer-dist --no-interaction --no-progress --no-dev --optimize-autoloader \
+ && chmod +x /usr/local/bin/app-entrypoint \
+ && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+ && chown -R www-data:www-data storage bootstrap/cache \
+ && chmod -R ug+rwx storage bootstrap/cache
+
+EXPOSE 80
+
+ENTRYPOINT ["app-entrypoint"]
+CMD ["apache2-foreground"]
