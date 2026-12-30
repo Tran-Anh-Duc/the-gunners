@@ -7,6 +7,7 @@ export interface ProductListParams {
 	sort_by?: string
 	sort_order?: 'asc' | 'desc'
 	name?: string
+	search?: string
 	is_active?: number
 	category_id?: number
 	unit_id?: number

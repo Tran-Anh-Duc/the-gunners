@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { ref, onMounted, reactive, computed, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Box, Filter, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import {
+	ArrowLeft,
+	Box,
+	Calendar,
+	Coin,
+	DataAnalysis,
+	Filter,
+	House,
+	Memo,
+	Plus,
+	Refresh,
+	ScaleToOriginal,
+	Search,
+} from '@element-plus/icons-vue'
 import type { FormInstance } from 'element-plus'
 import dayjs from 'dayjs'
 import type {
@@ -27,10 +40,12 @@ import { normalizeApiError } from '@/utils/notify.ts'
 type WarehouseOption = Pick<Warehouse, 'id' | 'code' | 'name'>
 
 const isMobile = ref(false)
-const drawerSize = computed(() => (isMobile.value ? '100%' : '90%'))
+const drawerSize = '100%'
+let sidebarResizeObserver: ResizeObserver | undefined
 
 const loading = ref(false)
 const inventoryOpeningGroups = ref<InventoryOpeningGroup[]>([])
+let inventoryOpeningsRequestId = 0
 
 const pagination = reactive<Pagination>({
 	page: 1,
@@ -41,15 +56,21 @@ const pagination = reactive<Pagination>({
 const searchForm = reactive({
 	warehouse_id: undefined as number | undefined,
 	product_id: undefined as number | undefined,
+	keyword: '',
 
 	opening_date_from: '',
 	opening_date_to: '',
 })
 
+const selectedFilterProductId = ref<number | undefined>(undefined)
 const filterWarehouseOptions = ref<WarehouseOption[]>([])
 const filterProductOptions = ref<ProductOption[]>([])
 const filterWarehouseLoading = ref(false)
 const filterProductLoading = ref(false)
+let filterWarehouseSearchTimer: ReturnType<typeof setTimeout> | undefined
+let filterProductSearchTimer: ReturnType<typeof setTimeout> | undefined
+let filterRecordsSearchTimer: ReturnType<typeof setTimeout> | undefined
+const filterSearchDebounceMs = 300
 
 const buildListParams = (): InventoryOpeningListParams => {
 	const params: InventoryOpeningListParams = {
@@ -62,7 +83,14 @@ const buildListParams = (): InventoryOpeningListParams => {
 	}
 
 	if (searchForm.product_id !== undefined) {
-		params.product_id = searchForm.product_id
+		const productId = Number(searchForm.product_id)
+		if (Number.isInteger(productId) && productId > 0) {
+			params.product_id = productId
+		}
+	}
+
+	if (searchForm.keyword.trim()) {
+		params.keyword = searchForm.keyword.trim()
 	}
 
 	if (searchForm.opening_date_from) {
@@ -151,20 +179,27 @@ const formatText = (value: string | null | undefined): string => {
 }
 
 const fetchInventoryOpenings = async () => {
+	const requestId = ++inventoryOpeningsRequestId
 	loading.value = true
 	inventoryOpeningGroups.value = []
 
 	try {
 		const res = await getInventoryOpeningsList(buildListParams())
 		const data = res.data.data
-		inventoryOpeningGroups.value = data.items || []
-		pagination.page = data.current_page || 1
-		pagination.pageSize = data.per_page || pagination.pageSize
-		pagination.total = data.total || 0
+		if (requestId === inventoryOpeningsRequestId) {
+			inventoryOpeningGroups.value = data.items || []
+			pagination.page = data.current_page || 1
+			pagination.pageSize = data.per_page || pagination.pageSize
+			pagination.total = data.total || 0
+		}
 	} catch (error) {
-		ElMessage.error('Không thể tải danh sách tồn đầu kỳ.')
+		if (requestId === inventoryOpeningsRequestId) {
+			ElMessage.error('Không thể tải danh sách tồn đầu kỳ.')
+		}
 	} finally {
-		loading.value = false
+		if (requestId === inventoryOpeningsRequestId) {
+			loading.value = false
+		}
 	}
 }
 
@@ -186,13 +221,33 @@ const handleSearch = () => {
 		return
 	}
 
+	if (filterRecordsSearchTimer) {
+		clearTimeout(filterRecordsSearchTimer)
+	}
 	pagination.page = 1
 	void fetchInventoryOpenings()
+}
+
+const scheduleFilterRecordsSearch = () => {
+	if (filterRecordsSearchTimer) {
+		clearTimeout(filterRecordsSearchTimer)
+	}
+
+	filterRecordsSearchTimer = setTimeout(() => {
+		if (!validateDateRange()) {
+			return
+		}
+
+		pagination.page = 1
+		void fetchInventoryOpenings()
+	}, filterSearchDebounceMs)
 }
 
 const handleReset = () => {
 	searchForm.warehouse_id = undefined
 	searchForm.product_id = undefined
+	searchForm.keyword = ''
+	selectedFilterProductId.value = undefined
 	searchForm.opening_date_from = ''
 	searchForm.opening_date_to = ''
 	pagination.page = 1
@@ -220,7 +275,7 @@ const loadFilterOptions = async () => {
 	}
 
 	if (productResult.status === 'fulfilled') {
-		filterProductOptions.value = productResult.value.data.data
+		filterProductOptions.value = normalizeProductOptions(productResult.value.data.data)
 	} else {
 		ElMessage.error('Không thể tải danh sách sản phẩm để lọc.')
 	}
@@ -390,11 +445,13 @@ const handleCreate = () => {
 
 const warehouse_options = ref<WarehouseOption[]>([])
 const warehouse_loading = ref(false)
-
 const product_options = ref<ProductOption[]>([])
 const product_loading = ref(false)
 const displayedProductName = ref('')
 const displayedUnitName = ref('')
+let warehouseSearchRequestId = 0
+let productSearchRequestId = 0
+let filterProductSearchRequestId = 0
 
 const formatMoney = (value: number | string | null | undefined): string => {
 	if (value === null || value === undefined || value === '') return '0'
@@ -406,35 +463,188 @@ const formatMoney = (value: number | string | null | undefined): string => {
 	return new Intl.NumberFormat('vi-VN').format(number)
 }
 
+const loadProductOptions = async (query: string): Promise<ProductOption[]> => {
+	const normalizedQuery = query.trim()
+	let primaryOptions: ProductOption[] = []
+	let primaryError: unknown
+
+	try {
+		const primaryResult = await getProductOptions({ search: normalizedQuery })
+		primaryOptions = normalizeProductOptions(primaryResult.data.data)
+		if (!normalizedQuery || primaryOptions.length > 0) {
+			return primaryOptions
+		}
+	} catch (error) {
+		primaryError = error
+	}
+
+	try {
+		const fallbackResults = await Promise.all([
+			getProductOptions({ name: normalizedQuery }),
+			getProductOptions({ sku: normalizedQuery }),
+			getProductOptions({ barcode: normalizedQuery }),
+		])
+		const optionsById = new Map<number, ProductOption>()
+
+		for (const result of fallbackResults) {
+			for (const option of normalizeProductOptions(result.data.data)) {
+				optionsById.set(option.id, option)
+			}
+		}
+
+		return Array.from(optionsById.values())
+	} catch (fallbackError) {
+		throw primaryError ?? fallbackError
+	}
+}
+
+const normalizeProductOptions = (options: ProductOption[]): ProductOption[] => {
+	return options
+		.map((option) => ({
+			...option,
+			id: Number(option.id),
+			unit_id: Number(option.unit_id),
+			category_id: option.category_id === undefined ? undefined : Number(option.category_id),
+		}))
+		.filter((option) => Number.isInteger(option.id) && option.id > 0)
+}
+
 const handleSearchWarehouse = async (query: string) => {
+	const requestId = ++warehouseSearchRequestId
 	warehouse_loading.value = true
 
 	try {
 		const res = await getWarehouseOptions({
-			name: query,
+			search: query.trim(),
 		})
 
-		warehouse_options.value = res.data.data
+		if (requestId === warehouseSearchRequestId) {
+			warehouse_options.value = res.data.data
+		}
 	} catch (error) {
-		ElMessage.error('Không thể tải danh sách kho.')
+		if (requestId === warehouseSearchRequestId) {
+			ElMessage.error('Không thể tải danh sách kho.')
+		}
 	} finally {
-		warehouse_loading.value = false
+		if (requestId === warehouseSearchRequestId) {
+			warehouse_loading.value = false
+		}
 	}
 }
 
+const searchFilterWarehouses = async (query: string) => {
+	filterWarehouseLoading.value = true
+
+	try {
+		const res = await getWarehouseOptions({ search: query })
+		filterWarehouseOptions.value = res.data.data
+	} catch (error) {
+		ElMessage.error('Không thể tải danh sách kho để lọc.')
+	} finally {
+		filterWarehouseLoading.value = false
+	}
+}
+
+const searchFilterProducts = async (query: string) => {
+	const requestId = ++filterProductSearchRequestId
+	filterProductLoading.value = true
+	searchForm.keyword = query.trim()
+	searchForm.product_id = undefined
+	selectedFilterProductId.value = undefined
+	scheduleFilterRecordsSearch()
+
+	try {
+		const options = await loadProductOptions(query)
+		if (requestId === filterProductSearchRequestId) {
+			filterProductOptions.value = options
+		}
+	} catch (error) {
+		if (requestId === filterProductSearchRequestId) {
+			ElMessage.error('Không thể tải danh sách sản phẩm để lọc.')
+		}
+	} finally {
+		if (requestId === filterProductSearchRequestId) {
+			filterProductLoading.value = false
+		}
+	}
+}
+
+const handleFilterProductChange = (value: number | string | null | undefined) => {
+	const product = filterProductOptions.value.find((option) => option.id === Number(value))
+	selectedFilterProductId.value = value === null || value === undefined || value === ''
+		? undefined
+		: Number(value)
+	searchForm.product_id = undefined
+	searchForm.keyword = product?.name || product?.sku || searchForm.keyword
+	scheduleFilterRecordsSearch()
+}
+
+const handleFilterProductClear = () => {
+	if (filterProductSearchTimer) {
+		clearTimeout(filterProductSearchTimer)
+	}
+	if (filterRecordsSearchTimer) {
+		clearTimeout(filterRecordsSearchTimer)
+	}
+
+	filterProductSearchRequestId += 1
+	selectedFilterProductId.value = undefined
+	searchForm.product_id = undefined
+	searchForm.keyword = ''
+	pagination.page = 1
+	void fetchInventoryOpenings()
+
+	filterProductLoading.value = true
+	void getProductOptions({ name: '' })
+		.then((res) => {
+			filterProductOptions.value = normalizeProductOptions(res.data.data)
+		})
+		.catch(() => {
+			ElMessage.error('Không thể tải lại danh sách sản phẩm.')
+		})
+		.finally(() => {
+			filterProductLoading.value = false
+		})
+}
+
+const handleFilterWarehouseSearch = (query: string) => {
+	if (filterWarehouseSearchTimer) {
+		clearTimeout(filterWarehouseSearchTimer)
+	}
+
+	filterWarehouseSearchTimer = setTimeout(() => {
+		void searchFilterWarehouses(query.trim())
+	}, filterSearchDebounceMs)
+}
+
+const handleFilterProductSearch = (query: string) => {
+	if (filterProductSearchTimer) {
+		clearTimeout(filterProductSearchTimer)
+	}
+
+	filterProductSearchTimer = setTimeout(() => {
+		void searchFilterProducts(query.trim())
+	}, filterSearchDebounceMs)
+}
+
 const handleSearchProduct = async (query: string) => {
+	const requestId = ++productSearchRequestId
 	product_loading.value = true
 
 	try {
-		const res = await getProductOptions({
-			name: query,
-		})
+		const options = await loadProductOptions(query)
 
-		product_options.value = res.data.data
+		if (requestId === productSearchRequestId) {
+			product_options.value = options
+		}
 	} catch (error) {
-		ElMessage.error('Không thể tải danh sách sản phẩm.')
+		if (requestId === productSearchRequestId) {
+			ElMessage.error('Không thể tải danh sách sản phẩm.')
+		}
 	} finally {
-		product_loading.value = false
+		if (requestId === productSearchRequestId) {
+			product_loading.value = false
+		}
 	}
 }
 
@@ -578,21 +788,51 @@ const checkMobile = () => {
 	isMobile.value = window.innerWidth <= 768
 }
 
+const updateDrawerOffset = () => {
+	const sidebar = document.querySelector<HTMLElement>('.layout-aside')
+	const offset = !isMobile.value && sidebar ? `${sidebar.getBoundingClientRect().width}px` : '0px'
+
+	document.documentElement.style.setProperty('--inventory-drawer-sidebar-offset', offset)
+}
+
 onMounted(() => {
 	checkMobile()
 	window.addEventListener('resize', checkMobile)
+	window.addEventListener('resize', updateDrawerOffset)
+
+	const sidebar = document.querySelector<HTMLElement>('.layout-aside')
+	if (sidebar) {
+		sidebarResizeObserver = new ResizeObserver(updateDrawerOffset)
+		sidebarResizeObserver.observe(sidebar)
+	}
+
+	updateDrawerOffset()
+	window.requestAnimationFrame(updateDrawerOffset)
 	void loadFilterOptions()
 	void fetchInventoryOpenings()
 })
 
 onUnmounted(() => {
 	window.removeEventListener('resize', checkMobile)
+	window.removeEventListener('resize', updateDrawerOffset)
+	sidebarResizeObserver?.disconnect()
+	if (filterWarehouseSearchTimer) {
+		clearTimeout(filterWarehouseSearchTimer)
+	}
+	if (filterProductSearchTimer) {
+		clearTimeout(filterProductSearchTimer)
+	}
+	if (filterRecordsSearchTimer) {
+		clearTimeout(filterRecordsSearchTimer)
+	}
+	document.documentElement.style.removeProperty('--inventory-drawer-sidebar-offset')
 })
 </script>
 <template>
 	<el-drawer
 		v-model="drawerVisible"
 		class="inventory-opening-drawer-shell"
+		modal-class="inventory-opening-drawer-overlay"
 		:size="drawerSize"
 		:with-header="true"
 		destroy-on-close
@@ -600,7 +840,17 @@ onUnmounted(() => {
 	>
 		<template #header>
 			<div class="drawer-title">
-				{{ drawerMode === 'create' ? 'Tạo tồn kho đầu kỳ' : 'Cập nhật tồn kho đầu kỳ' }}
+				<el-button
+					class="drawer-back-button"
+					text
+					aria-label="Đóng cửa sổ"
+					@click="handleCloseDrawer"
+				>
+					<el-icon><ArrowLeft /></el-icon>
+				</el-button>
+				<h2>
+					{{ drawerMode === 'create' ? 'Tạo tồn kho đầu kỳ' : 'Cập nhật tồn kho đầu kỳ' }}
+				</h2>
 			</div>
 		</template>
 
@@ -609,10 +859,16 @@ onUnmounted(() => {
 				<div class="drawer-content">
 					<div class="drawer-main-layout">
 						<div class="drawer-form-panel">
-							<el-card shadow="never" class="drawer-form-card">
-								<template #header>
-									<span>Thông tin tồn đầu kỳ</span>
-								</template>
+							<div class="drawer-form-card">
+								<div class="drawer-card-header">
+									<div class="drawer-section-title">
+										<el-icon class="drawer-section-title__icon" aria-hidden="true">
+											<Box />
+										</el-icon>
+										<span>Thông tin tồn đầu kỳ</span>
+									</div>
+								</div>
+								<div class="drawer-card-body">
 								<el-form
 									ref="formRef"
 									:model="form"
@@ -622,101 +878,139 @@ onUnmounted(() => {
 									label-position="top"
 								>
 									<el-form-item
-										label="Kho"
 										prop="warehouse_id"
 										required
 										:error="fieldError('warehouse_id')"
 									>
-										<el-select
-											v-model="form.warehouse_id"
-											:disabled="detailLoading || submitLoading"
-											@change="clearFieldError('warehouse_id')"
-											filterable
-											remote
-											clearable
-											remote-show-suffix
-											:remote-method="handleSearchWarehouse"
-											:loading="warehouse_loading"
-											placeholder="Tìm kho"
-										>
-											<el-option
-												v-for="item in warehouse_options"
-												:key="item.id"
-												:label="`${item.code} - ${item.name}`"
-												:value="item.id"
-											/>
-										</el-select>
+										<template #label>
+											<span>Kho</span>
+										</template>
+										<div class="drawer-input-with-icon">
+											<el-icon aria-hidden="true"><House /></el-icon>
+											<el-select
+												v-model="form.warehouse_id"
+												:disabled="detailLoading || submitLoading"
+												@change="clearFieldError('warehouse_id')"
+												filterable
+												remote
+												clearable
+												remote-show-suffix
+												:remote-method="handleSearchWarehouse"
+												:loading="warehouse_loading"
+												placeholder="Chọn kho"
+											>
+												<el-option
+													v-for="item in warehouse_options"
+													:key="item.id"
+													:label="`${item.code} - ${item.name}`"
+													:value="item.id"
+												/>
+											</el-select>
+										</div>
 									</el-form-item>
 									<el-form-item
-										label="Ngày tồn đầu kỳ"
 										prop="opening_date"
 										required
 										:error="fieldError('opening_date')"
 									>
+										<template #label>
+											<span>Ngày tồn đầu kỳ</span>
+										</template>
 										<el-date-picker
 											v-model="form.opening_date"
 											:disabled="detailLoading || submitLoading"
 											@change="clearFieldError('opening_date')"
 											type="date"
+											:prefix-icon="Calendar"
 											value-format="YYYY-MM-DD"
 											placeholder="Chọn ngày"
 										/>
 									</el-form-item>
 									<el-form-item
-										label="Sản phẩm"
 										prop="product_id"
 										required
 										:error="fieldError('product_id')"
 									>
-										<el-select
-											v-model="form.product_id"
-											:disabled="detailLoading || submitLoading"
-											filterable
-											remote
-											clearable
-											remote-show-suffix
-											:remote-method="handleSearchProduct"
-											:loading="product_loading"
-											@change="handleSelectProduct"
-											placeholder="Tìm sản phẩm"
-										>
-											<el-option
-												v-for="item in product_options"
-												:key="item.id"
-												:label="`${item.sku} - ${item.name}`"
-												:value="item.id"
-											/>
-										</el-select>
+										<template #label>
+											<span>Sản phẩm</span>
+										</template>
+										<div class="drawer-input-with-icon">
+											<el-icon aria-hidden="true"><Box /></el-icon>
+											<el-select
+												v-model="form.product_id"
+												:disabled="detailLoading || submitLoading"
+												filterable
+												remote
+												clearable
+												remote-show-suffix
+												:remote-method="handleSearchProduct"
+												:loading="product_loading"
+												@change="handleSelectProduct"
+												placeholder="Tìm sản phẩm"
+											>
+												<el-option
+													v-for="item in product_options"
+													:key="item.id"
+													:label="`${item.sku} - ${item.name}`"
+													:value="item.id"
+												/>
+											</el-select>
+										</div>
 									</el-form-item>
-									<el-form-item label="Đơn vị tính">
-										<el-input
-											:model-value="displayedUnitName"
-											disabled
-											placeholder="Tự động theo sản phẩm"
-										/>
+									<el-form-item>
+										<template #label>
+											<span>Đơn vị tính</span>
+										</template>
+										<div class="drawer-input-with-icon">
+											<el-icon aria-hidden="true"><ScaleToOriginal /></el-icon>
+											<el-input
+												:model-value="displayedUnitName"
+												disabled
+												placeholder="Tự động theo sản phẩm"
+											/>
+										</div>
 									</el-form-item>
 									<el-form-item
-										label="Số lượng tồn"
 										prop="quantity"
 										required
 										:error="fieldError('quantity')"
 									>
+										<template #label>
+											<span>Số lượng tồn</span>
+										</template>
 										<el-input-number
 											v-model="form.quantity"
 											:disabled="detailLoading || submitLoading"
 											@change="clearFieldError('quantity')"
 											:min="0"
-										/>
+										>
+											<template #prefix>
+												<el-icon><Memo /></el-icon>
+											</template>
+										</el-input-number>
 									</el-form-item>
-									<el-form-item label="Giá vốn / đơn vị" prop="unit_cost" :error="fieldError('unit_cost')">
+									<el-form-item prop="unit_cost" :error="fieldError('unit_cost')">
+										<template #label>
+											<span>Giá vốn / đơn vị</span>
+										</template>
 										<el-input-number
 											v-model="form.unit_cost"
 											:disabled="detailLoading || submitLoading"
 											@change="clearFieldError('unit_cost')"
 											:min="0"
-										/>
+										>
+											<template #prefix>
+												<el-icon><Coin /></el-icon>
+											</template>
+										</el-input-number>
 									</el-form-item>
-									<el-form-item label="Ghi chú" prop="note" :error="fieldError('note')">
+									<el-form-item prop="note" :error="fieldError('note')">
+										<template #label>
+											<span class="drawer-field-label">
+												<el-icon><Memo /></el-icon>
+												<span>Ghi chú</span>
+											</span>
+										</template>
 										<el-input
 											v-model="form.note"
 											:disabled="detailLoading || submitLoading"
@@ -727,28 +1021,33 @@ onUnmounted(() => {
 										/>
 									</el-form-item>
 								</el-form>
-							</el-card>
+								</div>
+							</div>
 						</div>
 
 						<div class="drawer-summary-panel">
-							<el-card shadow="never" class="summary-card">
-								<template #header>
-									<span>Tóm tắt</span>
-								</template>
+							<div class="summary-card">
+								<div class="drawer-card-header">
+									<div class="drawer-section-title">
+										<el-icon class="drawer-section-title__icon" aria-hidden="true">
+											<DataAnalysis />
+										</el-icon>
+										<span>Tóm tắt</span>
+									</div>
+								</div>
 
-								<div class="summary-list">
+								<div class="drawer-card-body summary-card-body">
+									<div class="summary-list">
 									<div class="summary-item">
+										<el-icon class="summary-item__icon"><House /></el-icon>
 										<span class="summary-label">Kho</span>
 										<span class="summary-value">
-											{{
-												warehouse_options.find(
-													(item) => item.id === form.warehouse_id,
-												)?.name || '--'
-											}}
+											{{ warehouse_options.find((item) => item.id === form.warehouse_id)?.name || '--' }}
 										</span>
 									</div>
 
 									<div class="summary-item">
+										<el-icon class="summary-item__icon"><Box /></el-icon>
 										<span class="summary-label">Sản phẩm</span>
 										<span class="summary-value">
 											{{ displayedProductName || '--' }}
@@ -756,6 +1055,7 @@ onUnmounted(() => {
 									</div>
 
 									<div class="summary-item">
+										<el-icon class="summary-item__icon"><ScaleToOriginal /></el-icon>
 										<span class="summary-label">Đơn vị</span>
 										<span class="summary-value">
 											{{ displayedUnitName || '--' }}
@@ -763,6 +1063,7 @@ onUnmounted(() => {
 									</div>
 
 									<div class="summary-item">
+										<el-icon class="summary-item__icon"><Memo /></el-icon>
 										<span class="summary-label">Số lượng</span>
 										<span class="summary-value">
 											{{ form.quantity || 0 }}
@@ -770,6 +1071,7 @@ onUnmounted(() => {
 									</div>
 
 									<div class="summary-item">
+										<el-icon class="summary-item__icon"><Coin /></el-icon>
 										<span class="summary-label">Giá vốn</span>
 										<span class="summary-value">
 											{{ formatMoney(form.unit_cost || 0) }}
@@ -777,6 +1079,7 @@ onUnmounted(() => {
 									</div>
 
 									<div class="summary-total">
+										<el-icon class="summary-total__icon"><ScaleToOriginal /></el-icon>
 										<div class="summary-total-label">Tổng giá trị tồn</div>
 
 										<div class="summary-total-value">
@@ -787,8 +1090,9 @@ onUnmounted(() => {
 											}}
 										</div>
 									</div>
+									</div>
 								</div>
-							</el-card>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -846,7 +1150,11 @@ onUnmounted(() => {
 					v-model="searchForm.warehouse_id"
 					clearable
 					filterable
+					remote
+					remote-show-suffix
 					:loading="filterWarehouseLoading"
+					:remote-method="handleFilterWarehouseSearch"
+					@change="scheduleFilterRecordsSearch"
 					placeholder="Tất cả kho"
 					no-data-text="Không có kho"
 				>
@@ -861,10 +1169,15 @@ onUnmounted(() => {
 
 			<el-form-item label="Sản phẩm" class="inventory-opening-filter-form__item">
 				<el-select
-					v-model="searchForm.product_id"
+					v-model="selectedFilterProductId"
 					clearable
 					filterable
+					remote
+					remote-show-suffix
 					:loading="filterProductLoading"
+					:remote-method="handleFilterProductSearch"
+					@change="handleFilterProductChange"
+					@clear="handleFilterProductClear"
 					placeholder="Tất cả sản phẩm"
 					no-data-text="Không có sản phẩm"
 				>
@@ -1290,16 +1603,16 @@ onUnmounted(() => {
 }
 
 .inventory-opening-filter-card {
-	margin-bottom: var(--space-6);
-	padding: var(--space-6);
+	margin-bottom: 18px;
+	padding: 18px;
 	border: 1px solid var(--color-border);
-	border-radius: var(--radius-card);
+	border-radius: 8px;
 	background: var(--color-surface);
 	box-shadow: var(--shadow-card);
 }
 
 .inventory-opening-filter-card__header {
-	margin-bottom: var(--space-4);
+	margin-bottom: 14px;
 }
 
 .inventory-opening-filter-card__title {
@@ -1307,19 +1620,19 @@ onUnmounted(() => {
 	align-items: center;
 	gap: var(--space-2);
 	color: var(--color-text-primary);
-	font-size: var(--font-size-section-title);
+	font-size: 13px;
 	font-weight: var(--font-weight-semibold);
 }
 
 .inventory-opening-filter-card__title :deep(.el-icon) {
 	color: var(--color-primary);
-	font-size: 18px;
+	font-size: 15px;
 }
 
 .inventory-opening-filter-form {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
-	gap: var(--space-4);
+	gap: 12px;
 	align-items: end;
 }
 
@@ -1335,10 +1648,19 @@ onUnmounted(() => {
 }
 
 .inventory-opening-filter-form__item :deep(.el-form-item__label) {
-	padding-bottom: var(--space-2);
+	padding-bottom: 6px;
 	color: var(--color-text-primary);
-	font-size: var(--font-size-caption);
+	font-size: 14px;
+	font-weight: var(--font-weight-semibold);
 	line-height: 1.2;
+}
+
+.inventory-opening-filter-form__item :deep(.el-select__wrapper),
+.inventory-opening-filter-form__item :deep(.el-input__wrapper),
+.inventory-opening-filter-form__item :deep(.el-date-editor) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: 5px;
 }
 
 .inventory-opening-filter-form__actions {
@@ -1348,7 +1670,10 @@ onUnmounted(() => {
 }
 
 .inventory-opening-filter-form__actions :deep(.el-button) {
-	min-width: 104px;
+	height: 40px;
+	min-width: 96px;
+	border-radius: 5px;
+	font-size: 12px;
 }
 
 @media (max-width: 1199px) {
@@ -1374,7 +1699,7 @@ onUnmounted(() => {
 	}
 
 	.inventory-opening-filter-card {
-		padding: var(--space-4);
+		padding: 14px;
 	}
 
 	.inventory-opening-filter-card__header {
@@ -1409,22 +1734,54 @@ onUnmounted(() => {
 	flex-direction: column;
 }
 
+:global(.inventory-opening-drawer-overlay) {
+	position: fixed !important;
+	top: 0 !important;
+	right: 0 !important;
+	bottom: 0 !important;
+	left: var(--inventory-drawer-sidebar-offset, 240px) !important;
+	width: calc(100% - var(--inventory-drawer-sidebar-offset, 240px)) !important;
+}
+
 .inventory-opening-drawer-shell :deep(.el-drawer__header) {
 	margin-bottom: 0;
-	padding: var(--space-4) var(--space-6);
-	border-bottom: 1px solid var(--color-border-subtle);
+	min-height: 84px;
+	box-sizing: border-box;
+	padding: 20px 36px;
+	border-bottom: 1px solid var(--color-border);
+	background: var(--color-surface);
 }
 
 .inventory-opening-drawer-shell :deep(.el-drawer__body) {
 	min-width: 0;
-	padding: var(--space-4) 0;
+	padding: 0;
 	overflow-x: hidden;
+	background: var(--color-background);
 }
 
 .drawer-title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
 	color: var(--color-text-primary);
-	font-size: var(--font-size-section-title);
-	font-weight: var(--font-weight-semibold);
+}
+
+.drawer-title h2 {
+	margin: 0;
+	font-size: 28px;
+	font-weight: var(--font-weight-bold);
+	line-height: 1.2;
+}
+
+.drawer-back-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	color: var(--color-text-primary);
+	font-size: 28px;
 }
 
 .drawer-scroll {
@@ -1433,13 +1790,13 @@ onUnmounted(() => {
 }
 
 .drawer-content {
-	padding: var(--space-4);
+	padding: 0 22px 22px;
 }
 
 .drawer-main-layout {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 320px;
-	gap: var(--space-4);
+	grid-template-columns: minmax(0, 2.55fr) minmax(300px, 1fr);
+	gap: var(--space-6);
 	align-items: start;
 }
 
@@ -1450,18 +1807,54 @@ onUnmounted(() => {
 
 .drawer-form-card,
 .summary-card {
+	min-height: 640px;
 	border-color: var(--color-border);
-	border-radius: var(--radius-card);
+	border-radius: 18px;
+	box-shadow: 0 4px 16px rgb(15 23 42 / 0.06);
+	overflow: hidden;
 }
 
-.drawer-form-panel :deep(.el-card__body) {
-	padding: var(--space-5);
+.drawer-card-header {
+	display: flex;
+	align-items: center;
+	min-height: 67px;
+	box-sizing: border-box;
+	margin: 18px 18px 0;
+	padding: 0 20px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--color-primary-subtle);
+}
+
+.drawer-section-title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	color: var(--color-text-primary);
+	font-size: 22px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.drawer-section-title__icon {
+	width: 32px;
+	height: 32px;
+	flex: 0 0 32px;
+	color: var(--color-primary);
+	font-size: 30px;
+}
+
+.drawer-card-body {
+	padding: 20px 30px 22px;
+}
+
+.summary-card-body {
+	padding: 14px 28px 24px;
 }
 
 .inventory-opening-form {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	column-gap: var(--space-5);
+	column-gap: 36px;
 }
 
 .inventory-opening-form :deep(.el-form-item:last-child) {
@@ -1469,15 +1862,47 @@ onUnmounted(() => {
 }
 
 .drawer-form-panel :deep(.el-form-item) {
-	margin-bottom: var(--space-4);
+	margin-bottom: 20px;
 }
 
 .drawer-form-panel :deep(.el-form-item__label) {
 	padding-bottom: var(--space-2);
-	font-size: var(--font-size-caption);
+	font-size: var(--font-size-body);
 	font-weight: var(--font-weight-semibold);
-	color: var(--color-text-secondary);
+	color: var(--color-text-primary);
 	line-height: 1.3;
+}
+
+.drawer-field-label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.drawer-field-label .el-icon {
+	color: var(--color-text-secondary);
+	font-size: 18px;
+}
+
+.drawer-input-with-icon {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	width: 100%;
+	min-width: 0;
+}
+
+.drawer-input-with-icon > .el-icon {
+	flex: 0 0 24px;
+	color: var(--color-text-secondary);
+	font-size: 22px;
+}
+
+.drawer-input-with-icon :deep(.el-select),
+.drawer-input-with-icon :deep(.el-input) {
+	width: auto !important;
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .drawer-form-panel :deep(.el-form-item__content) {
@@ -1489,16 +1914,70 @@ onUnmounted(() => {
 .drawer-form-panel :deep(.el-input-number),
 .drawer-form-panel :deep(.el-input),
 .drawer-form-panel :deep(.el-textarea) {
-	width: 100%;
+	width: 100% !important;
+}
+
+.drawer-form-panel :deep(.el-input__wrapper),
+.drawer-form-panel :deep(.el-select__wrapper),
+.drawer-form-panel :deep(.el-input-number),
+.drawer-form-panel :deep(.el-textarea__inner) {
+	height: 52px !important;
+	min-height: 52px !important;
+	border-radius: var(--radius-input);
+}
+
+.drawer-form-panel :deep(.el-input-number .el-input__wrapper) {
+	height: 52px !important;
+	min-height: 52px !important;
+}
+
+.drawer-form-panel :deep(.el-input-number) {
+	display: inline-flex;
+}
+
+.drawer-form-panel :deep(.el-input-number .el-input__inner) {
+	height: 50px;
+	font-size: 16px;
+}
+
+.drawer-form-panel :deep(.el-input-number .el-input__prefix) {
+	color: var(--color-text-secondary);
+	font-size: 22px;
+}
+
+.drawer-form-panel :deep(.el-input__inner),
+.drawer-form-panel :deep(.el-select__selected-item) {
+	font-size: 16px;
+}
+
+.drawer-form-panel :deep(.el-textarea__inner) {
+	height: 122px !important;
+	min-height: 122px !important;
+	padding: var(--space-3) var(--space-4);
+	font-size: 16px;
 }
 
 .drawer-footer {
-	padding: var(--space-3) var(--space-4);
-	border-top: 1px solid var(--color-border-subtle);
+	min-height: 90px;
+	box-sizing: border-box;
+	padding: 18px 16px;
+	border-top: 1px solid var(--color-border);
 	display: flex;
 	justify-content: flex-end;
 	gap: var(--space-2);
 	background: var(--color-surface);
+}
+
+.drawer-footer :deep(.el-button) {
+	height: 52px;
+	min-width: 108px;
+	border-radius: 10px;
+	font-size: 16px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.drawer-footer :deep(.el-button--primary) {
+	min-width: 158px;
 }
 
 @media (max-width: 900px) {
@@ -1512,8 +1991,14 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+	:global(.inventory-opening-drawer-overlay) {
+		left: 0 !important;
+		width: 100% !important;
+	}
+
 	.inventory-opening-drawer-shell :deep(.el-drawer__header) {
-		padding: var(--space-4);
+		min-height: 68px;
+		padding: 16px 20px;
 	}
 
 	.inventory-opening-drawer-shell :deep(.el-drawer__footer) {
@@ -1521,11 +2006,26 @@ onUnmounted(() => {
 	}
 
 	.drawer-content {
-		padding: var(--space-3);
+		padding: 0 16px 16px;
 	}
 
-	.drawer-form-panel :deep(.el-card__body) {
-		padding: var(--space-4);
+	.drawer-card-body {
+		padding: 16px;
+	}
+
+	.drawer-form-card,
+	.summary-card {
+		min-height: 0;
+	}
+
+	.drawer-card-header {
+		min-height: 56px;
+		margin: 12px 12px 0;
+		padding: 0 16px;
+	}
+
+	.drawer-main-layout {
+		gap: var(--space-4);
 	}
 
 	.drawer-form-panel :deep(.el-form-item) {
@@ -1554,6 +2054,58 @@ onUnmounted(() => {
 	.drawer-footer {
 		position: sticky;
 		bottom: 0;
+		min-height: 76px;
+		padding: 12px 16px;
+	}
+}
+
+@media (max-width: 480px) {
+	.inventory-opening-page-header__content {
+		gap: var(--space-3);
+	}
+
+	.inventory-opening-page-header__icon {
+		flex-basis: 44px;
+		width: 44px;
+		height: 44px;
+		font-size: 22px;
+	}
+
+	.inventory-opening-page-header__title {
+		font-size: var(--font-size-section-title);
+	}
+
+	.inventory-opening-page-header__description {
+		font-size: var(--font-size-caption);
+	}
+
+	.inventory-opening-filter-card {
+		padding: var(--space-3);
+	}
+
+	.drawer-footer {
+		justify-content: stretch;
+	}
+
+	.drawer-footer :deep(.el-button) {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	.drawer-title h2 {
+		font-size: 20px;
+	}
+
+	.drawer-section-title {
+		font-size: 17px;
+	}
+
+	.summary-item {
+		min-height: 56px;
+	}
+
+	.summary-value {
+		max-width: 140px;
 	}
 }
 
@@ -1599,44 +2151,64 @@ onUnmounted(() => {
 .summary-list {
 	display: flex;
 	flex-direction: column;
-	gap: var(--space-4);
+	gap: 0;
 }
 
 .summary-item {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-1);
-	padding-bottom: var(--space-3);
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--space-3);
+	min-height: 64px;
+	padding: var(--space-2) 0;
 	border-bottom: 1px solid var(--color-border-subtle);
 }
 
+.summary-item__icon {
+	color: var(--color-text-secondary);
+	font-size: 23px;
+}
+
 .summary-label {
-	font-size: var(--font-size-caption);
+	font-size: 16px;
+	font-weight: var(--font-weight-medium);
 	color: var(--color-text-secondary);
 }
 
 .summary-value {
-	font-size: var(--font-size-body);
-	font-weight: var(--font-weight-medium);
+	max-width: 180px;
+	font-size: 16px;
+	font-weight: var(--font-weight-semibold);
 	color: var(--color-text-primary);
 	word-break: break-word;
+	text-align: right;
 }
 
 .summary-total {
-	margin-top: var(--space-2);
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	column-gap: var(--space-3);
+	align-items: center;
+	margin-top: var(--space-5);
 	padding: var(--space-4);
-	border-radius: var(--radius-input);
-	background: var(--color-background);
+	border-radius: var(--radius-card);
+	background: var(--color-primary-subtle);
+}
+
+.summary-total__icon {
+	grid-row: span 2;
+	color: var(--color-primary);
+	font-size: 32px;
 }
 
 .summary-total-label {
-	font-size: var(--font-size-caption);
+	font-size: 16px;
+	font-weight: var(--font-weight-medium);
 	color: var(--color-text-secondary);
-	margin-bottom: var(--space-2);
 }
 
 .summary-total-value {
-	font-size: var(--font-size-section-title);
+	font-size: 28px;
 	font-weight: var(--font-weight-bold);
 	color: var(--color-primary);
 }

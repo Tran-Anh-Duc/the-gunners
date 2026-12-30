@@ -5,6 +5,7 @@ export interface WarehouseListParams {
 	sort_order?: 'asc' | 'desc'
 	code?: string
 	name?: string
+	search?: string
 	is_active?: number
 	is_option?: boolean | number
 }
