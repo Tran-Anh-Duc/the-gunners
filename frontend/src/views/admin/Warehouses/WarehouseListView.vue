@@ -1,9 +1,23 @@
 <script setup lang="ts">
 import AppTable from '@/components/common/AppTable.vue'
 import type { TableColumn } from '@/types/table.ts'
-import { ref, onMounted, reactive, computed } from 'vue'
+import { ref, onMounted, onUnmounted, reactive } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { ElMessage } from 'element-plus'
+import {
+	Calendar,
+	Delete,
+	Edit,
+	Files,
+	Filter,
+	House,
+	List,
+	MoreFilled,
+	Plus,
+	Refresh,
+	Search,
+	View,
+} from '@element-plus/icons-vue'
 import type { Warehouse, WarehouseFormRequest,WarehouseFormState } from '@/types/warehouse.ts'
 import {
 	createWarehouseApi,
@@ -17,20 +31,12 @@ import { runConfirmedAction } from '@/utils/actions.ts'
 import { getApiErrorMessage } from '@/utils/notify.ts'
 
 const columns: TableColumn[] = [
-	{ prop: 'code', label: 'Mã kho' },
-	{ prop: 'name', label: 'Tên kho' },
-	{ prop: 'address', label: 'Địa chỉ kho' },
-	{ prop: 'is_active', label: 'Trạng thái' },
-	{ prop: 'created_at', label: 'Ngày tạo' },
-	{
-		label: 'Thao tác',
-		type: 'actions',
-		actions: [
-			{ key: 'edit', label: 'Sửa', type: 'primary' },
-			{ key: 'view', label: 'chi tiết', type: 'warning' },
-			{ key: 'delete', label: 'Xóa', type: 'danger' },
-		],
-	},
+	{ prop: 'code', label: 'Mã kho', minWidth: 150 },
+	{ prop: 'name', label: 'Tên kho', minWidth: 210 },
+	{ prop: 'address', label: 'Địa chỉ kho', minWidth: 240 },
+	{ prop: 'is_active', label: 'Trạng thái', minWidth: 180, align: 'center' },
+	{ prop: 'created_at', label: 'Ngày tạo', minWidth: 130 },
+	{ key: 'actions', label: 'Thao tác', type: 'actions', width: 220 },
 ]
 const createDefaultForm = (): WarehouseFormState => ({
 	id: 0,
@@ -55,12 +61,19 @@ const searchForm = reactive({
 	code: '',
 	is_active: null,
 })
+let warehouseSearchTimer: ReturnType<typeof setTimeout> | undefined
+const warehouseSearchDebounceMs = 300
 const resetCreateForm = () => {
 	Object.assign(form, createDefaultForm())
 }
 
 const handlePageChange = (page: number) => {
 	pagination.page = page
+	fetchWarehouses()
+}
+const handlePageSizeChange = (pageSize: number) => {
+	pagination.page = 1
+	pagination.pageSize = pageSize
 	fetchWarehouses()
 }
 
@@ -93,13 +106,35 @@ const handleAction = async (payload: { key: string; row: Record<string, any> }) 
 	}
 }
 const handleSearch = () => {
+	clearWarehouseSearchTimer()
 	pagination.page = 1
 	fetchWarehouses()
 }
 const handleReset = () => {
+	clearWarehouseSearchTimer()
 	searchForm.name = ''
 	searchForm.code = ''
 	searchForm.is_active = null
+	pagination.page = 1
+	fetchWarehouses()
+}
+const clearWarehouseSearchTimer = () => {
+	if (warehouseSearchTimer) {
+		clearTimeout(warehouseSearchTimer)
+		warehouseSearchTimer = undefined
+	}
+}
+const scheduleWarehouseSearch = () => {
+	clearWarehouseSearchTimer()
+	warehouseSearchTimer = setTimeout(() => {
+		pagination.page = 1
+		fetchWarehouses()
+		warehouseSearchTimer = undefined
+	}, warehouseSearchDebounceMs)
+}
+const handleWarehouseFilterClear = () => {
+	clearWarehouseSearchTimer()
+	pagination.page = 1
 	fetchWarehouses()
 }
 
@@ -162,6 +197,23 @@ const handleViewWarehouse = async (id: number) => {
 		ElMessage.error(getApiErrorMessage(error, 'Không thể tải dữ liệu kho.'))
 	}
 }
+const displayValue = (value: unknown) => {
+	if (value === null || value === undefined || String(value).trim() === '') {
+		return '-'
+	}
+
+	return String(value)
+}
+const formatCreatedDate = (value: unknown) => {
+	const text = displayValue(value)
+	if (text === '-') return text
+
+	const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)
+	if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
+
+	const displayMatch = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(text)
+	return displayMatch ? text.slice(0, 10) : text
+}
 
 const handleSubmit = async () => {
 	try {
@@ -192,62 +244,176 @@ const handleSubmit = async () => {
 onMounted(() => {
 	fetchWarehouses()
 })
+
+onUnmounted(clearWarehouseSearchTimer)
 </script>
 <template>
 	<div class="unit-list-view">
-		<div class="search-box">
-			<div class="search-box__header">
-				<div class="search-box__left">
-					<el-form class="search-form" label-position="top">
-						<el-form-item label="Tên" class="search-form__item">
-							<el-input v-model="searchForm.name" placeholder="Nhập tên" clearable />
-						</el-form-item>
-
-						<el-form-item label="Mã" class="search-form__item">
-							<el-input v-model="searchForm.code" placeholder="Nhập mã" clearable />
-						</el-form-item>
-
-						<el-form-item
-							label="Trạng thái"
-							class="search-form__item search-form__item--status"
-						>
-							<el-select
-								v-model="searchForm.is_active"
-								placeholder="Chọn trạng thái"
-								clearable
-							>
-								<el-option label="Hoạt động" :value="true" />
-								<el-option label="Ngừng hoạt động" :value="false" />
-							</el-select>
-						</el-form-item>
-					</el-form>
+		<section class="warehouse-page-header">
+			<div class="warehouse-page-header__content">
+				<div class="warehouse-page-header__icon" aria-hidden="true">
+					<el-icon><House /></el-icon>
 				</div>
-
-				<div class="search-box__right">
-					<div class="search-box__actions">
-						<el-button type="primary" @click="handleSearch">Tìm kiếm</el-button>
-						<el-button @click="handleReset">Đặt lại</el-button>
-					</div>
-
-					<el-button
-						type="success"
-						@click="handleOpenCreateModal"
-						class="search-box__create"
-					>
-						+ Thêm mới
-					</el-button>
+				<div>
+					<h1>Danh mục kho</h1>
+					<p>Quản lý danh sách kho hàng trong hệ thống.</p>
 				</div>
 			</div>
-		</div>
+			<el-button
+				type="primary"
+				class="warehouse-page-header__create"
+				:icon="Plus"
+				@click="handleOpenCreateModal"
+			>
+				Thêm mới
+			</el-button>
+		</section>
 
-		<AppTable
-			:data="warehouses"
-			:columns="columns"
-			:loading="loading"
-			:pagination="pagination"
-			@action="handleAction"
-			@page-change="handlePageChange"
-		/>
+		<section class="warehouse-filter-card">
+			<div class="warehouse-filter-card__header">
+				<div class="warehouse-filter-card__title">
+					<el-icon><Filter /></el-icon>
+					<span>Bộ lọc tìm kiếm</span>
+				</div>
+			</div>
+			<el-form class="warehouse-filter-form" label-position="top" @submit.prevent="handleSearch">
+				<el-form-item class="warehouse-filter-form__item">
+					<template #label>
+						<span class="warehouse-filter-form__label"><el-icon><House /></el-icon>Tên</span>
+					</template>
+					<el-input
+						v-model="searchForm.name"
+						placeholder="Nhập tên"
+						clearable
+						@input="scheduleWarehouseSearch"
+						@clear="handleWarehouseFilterClear"
+					/>
+				</el-form-item>
+				<el-form-item class="warehouse-filter-form__item">
+					<template #label>
+						<span class="warehouse-filter-form__label"><el-icon><List /></el-icon>Mã</span>
+					</template>
+					<el-input
+						v-model="searchForm.code"
+						placeholder="Nhập mã"
+						clearable
+						@input="scheduleWarehouseSearch"
+						@clear="handleWarehouseFilterClear"
+					/>
+				</el-form-item>
+				<el-form-item class="warehouse-filter-form__item">
+					<template #label>
+						<span class="warehouse-filter-form__label"><el-icon><Files /></el-icon>Trạng thái</span>
+					</template>
+					<el-select
+						v-model="searchForm.is_active"
+						placeholder="Chọn trạng thái"
+						clearable
+						@change="scheduleWarehouseSearch"
+						@clear="handleWarehouseFilterClear"
+					>
+						<el-option label="Hoạt động" :value="true" />
+						<el-option label="Ngừng hoạt động" :value="false" />
+					</el-select>
+				</el-form-item>
+				<div class="warehouse-filter-form__actions">
+					<el-button type="primary" :icon="Search" native-type="submit">Tìm kiếm</el-button>
+					<el-button :icon="Refresh" @click="handleReset">Đặt lại</el-button>
+				</div>
+			</el-form>
+		</section>
+
+		<section class="warehouse-table-card">
+			<div class="warehouse-table-card__header">
+				<div class="warehouse-table-card__title">
+					<el-icon><List /></el-icon>
+					<span>Danh sách kho</span>
+					<span class="warehouse-table-card__total">Tổng: {{ pagination.total }} kho</span>
+				</div>
+				<div class="warehouse-table-card__page-size">
+					<span>Hiển thị</span>
+					<el-select
+						:model-value="pagination.pageSize"
+						@update:model-value="handlePageSizeChange"
+					>
+						<el-option :value="10" label="10 / trang" />
+						<el-option :value="20" label="20 / trang" />
+						<el-option :value="50" label="50 / trang" />
+					</el-select>
+				</div>
+			</div>
+			<AppTable
+				:data="warehouses"
+				:columns="columns"
+				:loading="loading"
+				:pagination="pagination"
+				@action="handleAction"
+				@page-change="handlePageChange"
+			>
+				<template #cell-code="{ value }">{{ displayValue(value) }}</template>
+				<template #cell-name="{ value }">
+					<span class="warehouse-table__name">
+						<span class="warehouse-table__name-icon"><el-icon><House /></el-icon></span>
+						<span>{{ displayValue(value) }}</span>
+					</span>
+				</template>
+				<template #cell-address="{ value }">{{ displayValue(value) }}</template>
+				<template #cell-is_active="{ value }">
+					<span
+						class="warehouse-table__status"
+						:class="String(value).toLowerCase() === 'hoạt động' ? 'is-active' : 'is-inactive'"
+					>
+						<span class="warehouse-table__status-dot" />
+						{{ String(value).toLowerCase() === 'hoạt động' ? 'Hoạt động' : 'Không hoạt động' }}
+					</span>
+				</template>
+				<template #cell-created_at="{ value }">
+					<span class="warehouse-table__date">
+						<el-icon><Calendar /></el-icon>{{ formatCreatedDate(value) }}
+					</span>
+				</template>
+				<template #cell-actions="{ row }">
+					<div class="warehouse-table__actions">
+						<el-button link type="primary" :icon="View" @click="handleAction({ key: 'view', row })">
+							Xem
+						</el-button>
+						<el-dropdown trigger="click" @command="(command) => handleAction({ key: command, row })">
+							<el-button :icon="MoreFilled" circle plain aria-label="Thao tác kho" />
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="edit">
+										<el-icon><Edit /></el-icon>
+										Sửa
+									</el-dropdown-item>
+									<el-dropdown-item command="delete">
+										<el-icon><Delete /></el-icon>
+										Xóa
+									</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+					</div>
+				</template>
+				<template #empty>Không có dữ liệu</template>
+			</AppTable>
+			<div class="warehouse-table-card__footer">
+				<span>
+					Hiển thị
+					{{ pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0 }}
+					-
+					{{ Math.min(pagination.page * pagination.pageSize, pagination.total) }}
+					trong tổng số {{ pagination.total }} kho
+				</span>
+				<el-pagination
+					background
+					layout="prev, pager, next"
+					:total="pagination.total"
+					:current-page="pagination.page"
+					:page-size="pagination.pageSize"
+					@current-change="handlePageChange"
+				/>
+			</div>
+		</section>
 		<AppModal
 			v-model="showCreateModal"
 			:title="
@@ -257,6 +423,8 @@ onMounted(() => {
 						? 'Cập nhật kho'
 						: 'Chi tiết kho'
 			"
+			variant="metadata"
+			subtitle="Tạo và quản lý kho hàng trong hệ thống."
 			@close="handleCloseCreateModal"
 			@confirm="handleSubmit"
 		>
@@ -391,7 +559,387 @@ onMounted(() => {
 	margin-bottom: 15px;
 }
 
+.warehouse-page-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-6);
+	margin-bottom: var(--space-6);
+}
+
+.warehouse-page-header__content {
+	display: flex;
+	align-items: center;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+.warehouse-page-header__icon {
+	display: grid;
+	width: 64px;
+	height: 64px;
+	flex: 0 0 64px;
+	place-items: center;
+	border-radius: 16px;
+	background: #dbeafe;
+	color: var(--color-primary);
+}
+
+.warehouse-page-header__icon :deep(.el-icon) {
+	font-size: 34px;
+}
+
+.warehouse-page-header h1 {
+	margin: 0;
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.25;
+}
+
+.warehouse-page-header p {
+	margin: var(--space-2) 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+	line-height: 1.5;
+}
+
+.warehouse-page-header__create {
+	min-width: 132px;
+	height: 44px;
+	border-radius: var(--radius-button);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.warehouse-filter-card,
+.warehouse-table-card {
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.warehouse-filter-card {
+	margin-bottom: var(--space-6);
+}
+
+.warehouse-filter-card__header {
+	margin-bottom: var(--space-4);
+	padding: var(--space-3) var(--space-4);
+	min-height: 48px;
+	box-sizing: border-box;
+	border-radius: var(--radius-input);
+	background: #eff6ff;
+}
+
+.warehouse-filter-card__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-bold);
+}
+
+.warehouse-filter-card__title :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 20px;
+}
+
+.warehouse-filter-form {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(240px, 0.78fr);
+	gap: var(--space-4);
+	align-items: end;
+}
+
+.warehouse-filter-form__item {
+	min-width: 0;
+	margin-bottom: 0;
+}
+
+.warehouse-filter-form__item :deep(.el-input),
+.warehouse-filter-form__item :deep(.el-select) {
+	width: 100%;
+}
+
+.warehouse-filter-form__label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: 14px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.warehouse-filter-form__label :deep(.el-icon) {
+	color: var(--color-text-primary);
+	font-size: 16px;
+}
+
+.warehouse-filter-form__item :deep(.el-form-item__label) {
+	padding-bottom: 8px;
+}
+
+.warehouse-filter-form__item :deep(.el-input__wrapper),
+.warehouse-filter-form__item :deep(.el-select__wrapper) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: 5px;
+}
+
+.warehouse-filter-form__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-3);
+}
+
+.warehouse-filter-form__actions :deep(.el-button) {
+	min-width: 96px;
+	height: 40px;
+	border-radius: 5px;
+	font-size: 12px;
+}
+
+.warehouse-table-card {
+	margin-top: var(--space-6);
+}
+
+.warehouse-table-card__header,
+.warehouse-table-card__footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-4);
+}
+
+.warehouse-table-card__header {
+	margin-bottom: var(--space-4);
+}
+
+.warehouse-table-card__title,
+.warehouse-table-card__page-size {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+
+.warehouse-table-card__title {
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+}
+
+.warehouse-table-card__title > :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 28px;
+}
+
+.warehouse-table-card__total {
+	padding: 8px 16px;
+	border-radius: var(--radius-badge);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.warehouse-table-card__page-size {
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.warehouse-table-card__page-size :deep(.el-select) {
+	width: 144px;
+}
+
+.warehouse-table-card__page-size :deep(.el-select__wrapper) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: var(--radius-input);
+}
+
+.warehouse-table-card :deep(.app-table__scroll) {
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+}
+
+.warehouse-table-card :deep(.app-table__pagination) {
+	display: none;
+}
+
+.warehouse-table-card :deep(.app-table__table) {
+	min-width: 0;
+}
+
+.warehouse-table-card :deep(.app-table__table .el-table__header-wrapper th.el-table__cell) {
+	height: 48px;
+	padding: 12px 14px;
+	background: var(--color-primary-subtle);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-bold);
+}
+
+.warehouse-table-card :deep(.app-table__table .el-table__body-wrapper td.el-table__cell) {
+	height: 64px;
+	padding: 12px 14px;
+	font-size: var(--font-size-body);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.warehouse-table-card :deep(.app-table__table .el-table__body tr:nth-child(even) > td.el-table__cell) {
+	background: #f8fafc;
+}
+
+.warehouse-table-card :deep(.app-table__table .el-table__body tr:hover > td.el-table__cell) {
+	background: var(--color-primary-subtle);
+}
+
+.warehouse-table__name,
+.warehouse-table__date {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.warehouse-table__name-icon {
+	display: inline-grid;
+	width: 32px;
+	height: 32px;
+	flex: 0 0 32px;
+	place-items: center;
+	border-radius: var(--radius-input);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+}
+
+.warehouse-table__status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	padding: 8px 14px;
+	border-radius: var(--radius-badge);
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.warehouse-table__status.is-active {
+	background: #dcfce7;
+	color: #15803d;
+}
+
+.warehouse-table__status.is-inactive {
+	background: var(--color-border-subtle);
+	color: var(--color-text-secondary);
+}
+
+.warehouse-table__status-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.warehouse-table__date {
+	white-space: nowrap;
+}
+
+.warehouse-table__date :deep(.el-icon) {
+	color: var(--color-text-primary);
+	font-size: 20px;
+}
+
+.warehouse-table__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.warehouse-table__actions :deep(.el-button) {
+	margin-left: 0;
+	padding: 4px;
+	font-size: var(--font-size-caption);
+	font-weight: var(--font-weight-semibold);
+}
+
+.warehouse-table-card__footer {
+	margin-top: var(--space-6);
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.warehouse-table-card__footer :deep(.el-pagination) {
+	gap: var(--space-1);
+}
+
+.warehouse-table-card__footer :deep(.el-pagination button),
+.warehouse-table-card__footer :deep(.el-pagination .el-pager li) {
+	min-width: 40px;
+	height: 40px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+	background: var(--color-surface);
+}
+
+.warehouse-table-card__footer :deep(.el-pagination .el-pager li.is-active) {
+	border-color: var(--color-primary);
+	background: var(--color-primary);
+}
+
 @media (max-width: 768px) {
+	.warehouse-page-header {
+		align-items: stretch;
+		flex-direction: column;
+		gap: var(--space-4);
+	}
+
+	.warehouse-page-header__content {
+		align-items: flex-start;
+	}
+
+	.warehouse-page-header__create {
+		width: 100%;
+	}
+
+	.warehouse-filter-card,
+	.warehouse-table-card {
+		padding: var(--space-3);
+	}
+
+	.warehouse-filter-form {
+		grid-template-columns: 1fr;
+		gap: var(--space-3);
+	}
+
+	.warehouse-filter-form__actions {
+		justify-content: stretch;
+	}
+
+	.warehouse-filter-form__actions :deep(.el-button) {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	.warehouse-table-card__header,
+	.warehouse-table-card__footer {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.warehouse-table-card__page-size,
+	.warehouse-table-card__page-size :deep(.el-select) {
+		width: 100%;
+	}
+
+	.warehouse-table-card__footer :deep(.el-pagination) {
+		align-self: center;
+	}
+
 	.search-box__header {
 		flex-direction: column;
 		align-items: stretch;

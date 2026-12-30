@@ -1,9 +1,23 @@
 <script setup lang="ts">
 import AppTable from '@/components/common/AppTable.vue'
 import type { TableColumn } from '@/types/table.ts'
-import { ref, onMounted, reactive, computed } from 'vue'
+import { ref, onMounted, onUnmounted, reactive } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { ElMessage } from 'element-plus'
+import {
+	Box,
+	Calendar,
+	Delete,
+	Edit,
+	Files,
+	Filter,
+	List,
+	MoreFilled,
+	Plus,
+	Refresh,
+	Search,
+	View,
+} from '@element-plus/icons-vue'
 import type { Product, ProductFormRequest, ProductFormState } from '@/types/product.ts'
 import {
 	createProductApi,
@@ -22,22 +36,13 @@ import { getApiErrorMessage } from '@/utils/notify.ts'
 
 //table
 const columns: TableColumn[] = [
-	{ prop: 'name', label: 'Tên danh mục' },
-	{ prop: 'sku', label: 'Mã sản phẩm' },
-	{ prop: 'description', label: 'Mô tả' },
-	{ prop: 'unit_name', label: 'Đơn vị' },
-	{ prop: 'category_name', label: 'Nhóm sản pẩm' },
-	{ prop: 'is_active', label: 'Trạng thái' },
-	{ prop: 'created_at', label: 'Ngày tạo' },
-	{
-		label: 'Thao tác',
-		type: 'actions',
-		actions: [
-			{ key: 'edit', label: 'Sửa', type: 'primary' },
-			{ key: 'view', label: 'chi tiết', type: 'warning' },
-			{ key: 'delete', label: 'Xóa', type: 'danger' },
-		],
-	},
+	{ prop: 'name', label: 'Tên sản phẩm', minWidth: 210 },
+	{ prop: 'sku', label: 'Mã sản phẩm', minWidth: 150 },
+	{ prop: 'unit_name', label: 'Đơn vị', minWidth: 120 },
+	{ prop: 'category_name', label: 'Nhóm sản phẩm', minWidth: 150 },
+	{ prop: 'is_active', label: 'Trạng thái', minWidth: 180, align: 'center' },
+	{ prop: 'created_at', label: 'Ngày tạo', minWidth: 130 },
+	{ key: 'actions', label: 'Thao tác', type: 'actions', width: 250 },
 ]
 
 //form
@@ -69,6 +74,8 @@ const searchForm = reactive({
 	name: '',
 	is_active: null,
 })
+let productSearchTimer: ReturnType<typeof setTimeout> | undefined
+const productSearchDebounceMs = 300
 const resetCreateForm = () => {
 	form.id = 0
 	form.business_id = 0
@@ -83,6 +90,11 @@ const resetCreateForm = () => {
 //even
 const handlePageChange = (page: number) => {
 	pagination.page = page
+	fetchProducts()
+}
+const handlePageSizeChange = (pageSize: number) => {
+	pagination.page = 1
+	pagination.pageSize = pageSize
 	fetchProducts()
 }
 const handleAction = async (payload: { key: string; row: Record<string, any> }) => {
@@ -114,11 +126,40 @@ const handleAction = async (payload: { key: string; row: Record<string, any> }) 
 	}
 }
 const handleReset = () => {
+	if (productSearchTimer) {
+		clearTimeout(productSearchTimer)
+		productSearchTimer = undefined
+	}
 	searchForm.name = ''
 	searchForm.is_active = null
+	pagination.page = 1
 	fetchProducts()
 }
 const handleSearch = () => {
+	if (productSearchTimer) {
+		clearTimeout(productSearchTimer)
+		productSearchTimer = undefined
+	}
+	pagination.page = 1
+	fetchProducts()
+}
+const scheduleProductSearch = () => {
+	if (productSearchTimer) {
+		clearTimeout(productSearchTimer)
+	}
+
+	productSearchTimer = setTimeout(() => {
+		pagination.page = 1
+		fetchProducts()
+		productSearchTimer = undefined
+	}, productSearchDebounceMs)
+}
+const handleProductSearchClear = () => {
+	if (productSearchTimer) {
+		clearTimeout(productSearchTimer)
+		productSearchTimer = undefined
+	}
+
 	pagination.page = 1
 	fetchProducts()
 }
@@ -201,6 +242,25 @@ const handleViewProduct = async (id: number) => {
 		ElMessage.error(getApiErrorMessage(error, 'Không thể tải danh sách sản phẩm.'))
 	}
 }
+const displayValue = (value: unknown) => {
+	if (value === null || value === undefined || String(value).trim() === '') {
+		return '-'
+	}
+
+	return String(value)
+}
+const formatCreatedDate = (value: unknown) => {
+	const text = displayValue(value)
+	if (text === '-') return text
+
+	const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)
+	if (isoMatch) {
+		return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
+	}
+
+	const displayMatch = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(text)
+	return displayMatch ? text.slice(0, 10) : text
+}
 const handleSubmit = async () => {
 	try {
 		loading.value = true
@@ -242,66 +302,186 @@ onMounted(async () => {
 		loading.value = false
 	}
 })
+
+onUnmounted(() => {
+	if (productSearchTimer) {
+		clearTimeout(productSearchTimer)
+	}
+})
 </script>
 <template>
 	<div class="unit-list-view">
-		<div class="search-box">
-			<div class="search-box__header">
-				<div class="search-box__left">
-					<el-form class="search-form" label-position="top">
-						<el-form-item label="Tên" class="search-form__item">
-							<el-input v-model="searchForm.name" placeholder="Nhập tên" clearable />
-						</el-form-item>
-
-						<el-form-item
-							label="Trạng thái"
-							class="search-form__item search-form__item--status"
-						>
-							<el-select
-								v-model="searchForm.is_active"
-								placeholder="Chọn trạng thái"
-								clearable
-							>
-								<el-option label="Hoạt động" :value="true" />
-								<el-option label="Ngừng hoạt động" :value="false" />
-							</el-select>
-						</el-form-item>
-					</el-form>
+		<section class="product-page-header">
+			<div class="product-page-header__content">
+				<div class="product-page-header__icon" aria-hidden="true">
+					<el-icon><Box /></el-icon>
 				</div>
-
-				<div class="search-box__right">
-					<div class="search-box__actions">
-						<el-button type="primary" @click="handleSearch">Tìm kiếm</el-button>
-						<el-button @click="handleReset">Đặt lại</el-button>
-					</div>
-
-					<el-button
-						type="success"
-						@click="handleOpenCreateModal"
-						class="search-box__create"
-					>
-						+ Thêm mới
-					</el-button>
+				<div>
+					<h1>Danh mục sản phẩm</h1>
+					<p>Quản lý danh sách sản phẩm trong kho hàng.</p>
 				</div>
 			</div>
-		</div>
-		<AppTable
-			:data="products"
-			:columns="columns"
-			:loading="loading"
-			:pagination="pagination"
-			@action="handleAction"
-			@page-change="handlePageChange"
-		/>
+			<el-button
+				type="primary"
+				class="product-page-header__create"
+				:icon="Plus"
+				@click="handleOpenCreateModal"
+			>
+				Thêm mới
+			</el-button>
+		</section>
+
+		<section class="product-filter-card">
+			<div class="product-filter-card__header">
+				<div class="product-filter-card__title">
+					<el-icon><Filter /></el-icon>
+					<span>Bộ lọc tìm kiếm</span>
+				</div>
+			</div>
+			<el-form
+				class="product-filter-form"
+				label-position="top"
+				@submit.prevent="handleSearch"
+			>
+				<el-form-item class="product-filter-form__item">
+					<template #label>
+						<span class="product-filter-form__label"><el-icon><Box /></el-icon>Tên sản phẩm</span>
+					</template>
+					<el-input
+						v-model="searchForm.name"
+						placeholder="Nhập tên sản phẩm"
+						clearable
+						@input="scheduleProductSearch"
+						@clear="handleProductSearchClear"
+					/>
+				</el-form-item>
+				<el-form-item class="product-filter-form__item">
+					<template #label>
+						<span class="product-filter-form__label"><el-icon><Files /></el-icon>Trạng thái</span>
+					</template>
+					<el-select
+						v-model="searchForm.is_active"
+						placeholder="Chọn trạng thái"
+						clearable
+						@change="scheduleProductSearch"
+						@clear="handleProductSearchClear"
+					>
+						<el-option label="Hoạt động" :value="true" />
+						<el-option label="Ngừng hoạt động" :value="false" />
+					</el-select>
+				</el-form-item>
+				<div class="product-filter-form__actions">
+					<el-button type="primary" :icon="Search" native-type="submit">Tìm kiếm</el-button>
+					<el-button :icon="Refresh" @click="handleReset">Đặt lại</el-button>
+				</div>
+			</el-form>
+		</section>
+
+		<section class="product-table-card">
+			<div class="product-table-card__header">
+				<div class="product-table-card__title">
+					<el-icon><List /></el-icon>
+					<span>Danh sách sản phẩm</span>
+					<span class="product-table-card__total">Tổng: {{ pagination.total }} sản phẩm</span>
+				</div>
+				<div class="product-table-card__page-size">
+					<span>Hiển thị</span>
+					<el-select
+						:model-value="pagination.pageSize"
+						@update:model-value="handlePageSizeChange"
+					>
+						<el-option :value="10" label="10 / trang" />
+						<el-option :value="20" label="20 / trang" />
+						<el-option :value="50" label="50 / trang" />
+					</el-select>
+				</div>
+			</div>
+			<AppTable
+				:data="products"
+				:columns="columns"
+				:loading="loading"
+				:pagination="pagination"
+				@action="handleAction"
+				@page-change="handlePageChange"
+			>
+				<template #cell-name="{ value }">
+					<span class="product-table__name">
+						<span class="product-table__name-icon"><el-icon><Box /></el-icon></span>
+						<span>{{ displayValue(value) }}</span>
+					</span>
+				</template>
+				<template #cell-sku="{ value }">{{ displayValue(value) }}</template>
+				<template #cell-unit_name="{ value }">
+					<span class="product-table__unit">{{ displayValue(value) }}</span>
+				</template>
+				<template #cell-category_name="{ value }">{{ displayValue(value) }}</template>
+				<template #cell-is_active="{ value }">
+					<span
+						class="product-table__status"
+						:class="String(value).toLowerCase() === 'hoạt động' ? 'is-active' : 'is-inactive'"
+					>
+						<span class="product-table__status-dot" />
+						{{ String(value).toLowerCase() === 'hoạt động' ? 'Hoạt động' : 'Không hoạt động' }}
+					</span>
+				</template>
+				<template #cell-created_at="{ value }">
+					<span class="product-table__date">
+						<el-icon><Calendar /></el-icon>{{ formatCreatedDate(value) }}
+					</span>
+				</template>
+				<template #cell-actions="{ row }">
+					<div class="product-table__actions">
+						<el-button link type="primary" :icon="View" @click="handleAction({ key: 'view', row })">
+							Xem
+						</el-button>
+						<el-dropdown trigger="click" @command="(command) => handleAction({ key: command, row })">
+							<el-button :icon="MoreFilled" circle plain aria-label="Thao tác sản phẩm" />
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="edit">
+										<el-icon><Edit /></el-icon>
+										Sửa
+									</el-dropdown-item>
+									<el-dropdown-item command="delete">
+										<el-icon><Delete /></el-icon>
+										Xóa
+									</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+					</div>
+				</template>
+				<template #empty>Không có dữ liệu</template>
+			</AppTable>
+			<div class="product-table-card__footer">
+				<span>
+					Hiển thị
+					{{ pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0 }}
+					-
+					{{ Math.min(pagination.page * pagination.pageSize, pagination.total) }}
+					trong tổng số {{ pagination.total }} sản phẩm
+				</span>
+				<el-pagination
+					background
+					layout="prev, pager, next"
+					:total="pagination.total"
+					:current-page="pagination.page"
+					:page-size="pagination.pageSize"
+					@current-change="handlePageChange"
+				/>
+			</div>
+		</section>
 		<AppModal
 			v-model="showCreateModal"
 			:title="
 				modalMode === 'create'
-					? 'Tạo mới kho'
+					? 'Tạo mới sản phẩm'
 					: modalMode === 'edit'
-						? 'Cập nhật kho'
-						: 'Chi tiết kho'
+						? 'Cập nhật sản phẩm'
+						: 'Chi tiết sản phẩm'
 			"
+			variant="metadata"
+			subtitle="Tạo và quản lý sản phẩm trong kho hàng."
 			@close="handleCloseCreateModal"
 			@confirm="handleSubmit"
 		>
@@ -319,7 +499,7 @@ onMounted(async () => {
 						<span class="unit-text">{{ form?.unit_name }}</span>
 					</el-form-item>
 
-					<el-form-item label="Nhóm sản pẩm">
+					<el-form-item label="Nhóm sản phẩm">
 						<span class="unit-text">{{ form?.category_name }}</span>
 					</el-form-item>
 
@@ -364,7 +544,7 @@ onMounted(async () => {
 						</el-select>
 					</el-form-item>
 
-					<el-form-item label="Nhóm sản pẩm">
+					<el-form-item label="Nhóm sản phẩm">
 						<el-select v-model="form.category_id">
 							<el-option
 								v-for="category in categoryOptions"
@@ -461,7 +641,409 @@ onMounted(async () => {
 	margin-bottom: 15px;
 }
 
+.product-page-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-6);
+	margin-bottom: var(--space-6);
+}
+
+.product-page-header__content {
+	display: flex;
+	align-items: center;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+.product-page-header__icon {
+	display: grid;
+	width: 64px;
+	height: 64px;
+	flex: 0 0 64px;
+	place-items: center;
+	border-radius: 16px;
+	background: #dbeafe;
+	color: var(--color-primary);
+}
+
+.product-page-header__icon :deep(.el-icon) {
+	font-size: 34px;
+}
+
+.product-page-header h1 {
+	margin: 0;
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.25;
+}
+
+.product-page-header p {
+	margin: var(--space-2) 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+	line-height: 1.5;
+}
+
+.product-page-header__create {
+	min-width: 132px;
+	height: 44px;
+	border-radius: var(--radius-button);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.product-filter-card {
+	margin-bottom: var(--space-6);
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.product-filter-card__header {
+	margin-bottom: var(--space-4);
+	padding: var(--space-3) var(--space-4);
+	min-height: 48px;
+	box-sizing: border-box;
+	border-radius: var(--radius-input);
+	background: #eff6ff;
+}
+
+.product-filter-card__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-bold);
+}
+
+.product-filter-card__title :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 20px;
+}
+
+.product-filter-form {
+	display: grid;
+	grid-template-columns: minmax(280px, 1fr) minmax(260px, 0.8fr) minmax(240px, 0.78fr);
+	gap: var(--space-4);
+	align-items: end;
+}
+
+.product-filter-form__item {
+	min-width: 0;
+	margin-bottom: 0;
+}
+
+.product-filter-form__item :deep(.el-input),
+.product-filter-form__item :deep(.el-select) {
+	width: 100%;
+}
+
+.product-filter-form__label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: 14px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.product-filter-form__label :deep(.el-icon) {
+	color: var(--color-text-primary);
+	font-size: 16px;
+}
+
+.product-filter-form__item :deep(.el-form-item__label) {
+	padding-bottom: 8px;
+}
+
+.product-filter-form__item :deep(.el-input__wrapper),
+.product-filter-form__item :deep(.el-select__wrapper) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: 5px;
+}
+
+.product-filter-form__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-3);
+}
+
+.product-filter-form__actions :deep(.el-button) {
+	min-width: 96px;
+	height: 40px;
+	border-radius: 5px;
+	font-size: 12px;
+}
+
+.product-table-card {
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.product-table-card__header,
+.product-table-card__footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-4);
+}
+
+.product-table-card__header {
+	margin-bottom: var(--space-4);
+}
+
+.product-table-card__title,
+.product-table-card__page-size {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+
+.product-table-card__title {
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+}
+
+.product-table-card__title > :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 28px;
+}
+
+.product-table-card__total {
+	padding: 8px 16px;
+	border-radius: var(--radius-badge);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.product-table-card__page-size {
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.product-table-card__page-size :deep(.el-select) {
+	width: 144px;
+}
+
+.product-table-card__page-size :deep(.el-select__wrapper) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: var(--radius-input);
+}
+
+.product-table-card :deep(.app-table__scroll) {
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+}
+
+.product-table-card :deep(.app-table__pagination) {
+	display: none;
+}
+
+.product-table-card :deep(.app-table__table) {
+	min-width: 0;
+}
+
+.product-table-card :deep(.app-table__table .el-table__header-wrapper th.el-table__cell) {
+	height: 48px;
+	padding: 12px 14px;
+	background: var(--color-primary-subtle);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-bold);
+}
+
+.product-table-card :deep(.app-table__table .el-table__body-wrapper td.el-table__cell) {
+	height: 64px;
+	padding: 12px 14px;
+	font-size: var(--font-size-body);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.product-table-card :deep(.app-table__table .el-table__body tr:nth-child(even) > td.el-table__cell) {
+	background: #f8fafc;
+}
+
+.product-table-card :deep(.app-table__table .el-table__body tr:hover > td.el-table__cell) {
+	background: var(--color-primary-subtle);
+}
+
+.product-table__name,
+.product-table__date {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.product-table__name {
+	align-items: flex-start;
+}
+
+.product-table__name-icon {
+	display: inline-grid;
+	width: 32px;
+	height: 32px;
+	flex: 0 0 32px;
+	place-items: center;
+	border-radius: var(--radius-input);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+}
+
+.product-table__unit {
+	display: inline-flex;
+	padding: 6px 12px;
+	border-radius: var(--radius-badge);
+	background: #dbeafe;
+	color: var(--color-primary);
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.product-table__status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	padding: 8px 14px;
+	border-radius: var(--radius-badge);
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.product-table__status.is-active {
+	background: #dcfce7;
+	color: #15803d;
+}
+
+.product-table__status.is-inactive {
+	background: var(--color-border-subtle);
+	color: var(--color-text-secondary);
+}
+
+.product-table__status-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.product-table__date :deep(.el-icon) {
+	flex: 0 0 auto;
+	color: var(--color-text-primary);
+	font-size: 20px;
+}
+
+.product-table__date {
+	white-space: nowrap;
+}
+
+.product-table__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.product-table__actions :deep(.el-button) {
+	margin-left: 0;
+	padding: 4px;
+	font-size: var(--font-size-caption);
+	font-weight: var(--font-weight-semibold);
+}
+
+.product-table-card__footer {
+	margin-top: var(--space-6);
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.product-table-card__footer :deep(.el-pagination) {
+	gap: var(--space-1);
+}
+
+.product-table-card__footer :deep(.el-pagination button),
+.product-table-card__footer :deep(.el-pagination .el-pager li) {
+	min-width: 40px;
+	height: 40px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+	background: var(--color-surface);
+}
+
+.product-table-card__footer :deep(.el-pagination .el-pager li.is-active) {
+	border-color: var(--color-primary);
+	background: var(--color-primary);
+}
+
 @media (max-width: 768px) {
+	.product-page-header {
+		align-items: stretch;
+		flex-direction: column;
+		gap: var(--space-4);
+	}
+
+	.product-page-header__content {
+		align-items: flex-start;
+	}
+
+	.product-page-header__create {
+		width: 100%;
+	}
+
+	.product-filter-card {
+		padding: var(--space-3);
+	}
+
+	.product-filter-form {
+		grid-template-columns: 1fr;
+		gap: var(--space-3);
+	}
+
+	.product-filter-form__actions {
+		justify-content: stretch;
+	}
+
+	.product-filter-form__actions :deep(.el-button) {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	.product-table-card {
+		padding: var(--space-3);
+	}
+
+	.product-table-card :deep(.app-table__table) {
+		min-width: 1280px;
+	}
+
+	.product-table-card__header,
+	.product-table-card__footer {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.product-table-card__page-size,
+	.product-table-card__page-size :deep(.el-select) {
+		width: 100%;
+	}
+
+	.product-table-card__footer :deep(.el-pagination) {
+		align-self: center;
+	}
+
 	.search-box__header {
 		flex-direction: column;
 		align-items: stretch;

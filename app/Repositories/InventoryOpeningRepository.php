@@ -3,6 +3,8 @@
 namespace App\Repositories;
 
 use App\Models\InventoryOpening;
+use App\Models\Product;
+use App\Support\NameSlug;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -37,6 +39,36 @@ class InventoryOpeningRepository extends BaseRepository
 
     private function applyFilters(Builder $query, array $filters): Builder
     {
+        if (! empty($filters['keyword'])) {
+            $keyword = trim((string) $filters['keyword']);
+            $productNames = Product::query()
+                ->when(
+                    isset($filters['business_id']),
+                    fn (Builder $productQuery) => $productQuery->where('business_id', $filters['business_id'])
+                )
+                ->where(function (Builder $productQuery) use ($keyword) {
+                    $productQuery
+                        ->where('sku', 'like', '%' . $keyword . '%')
+                        ->orWhere('name', 'like', '%' . $keyword . '%')
+                        ->orWhere('barcode', 'like', '%' . $keyword . '%')
+                        ->orWhere('name_slug', 'like', '%' . NameSlug::from($keyword) . '%');
+                })
+                ->select('name');
+
+            $query->where(function (Builder $keywordQuery) use ($keyword, $productNames) {
+                $keywordQuery
+                    ->where('product_name', 'like', '%' . $keyword . '%')
+                    ->orWhereIn('product_name', $productNames)
+                    ->orWhereHas('product', function (Builder $productQuery) use ($keyword) {
+                        $productQuery
+                            ->where('sku', 'like', '%' . $keyword . '%')
+                            ->orWhere('name', 'like', '%' . $keyword . '%')
+                            ->orWhere('barcode', 'like', '%' . $keyword . '%')
+                            ->orWhere('name_slug', 'like', '%' . NameSlug::from($keyword) . '%');
+                    });
+            });
+        }
+
         if (! empty($filters['product_id'])) {
             $query->where('product_id', $filters['product_id']);
         }

@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Unit;
 use App\Repositories\ProductRepository;
 use App\Support\BusinessContext;
+use App\Support\NameSlug;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -68,6 +69,24 @@ class ProductService extends BaseBusinessCrudService
         }
 
         return [$businessId, $query];
+    }
+
+    protected function applySearchFilters($query, array $filters): void
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        if ($search !== '') {
+            $query->where(function ($searchQuery) use ($search) {
+                $searchQuery
+                    ->where('sku', 'like', '%' . $search . '%')
+                    ->orWhere('name', 'like', '%' . $search . '%')
+                    ->orWhere('barcode', 'like', '%' . $search . '%')
+                    ->orWhere('name_slug', 'like', '%' . NameSlug::from($search) . '%');
+            });
+        }
+
+        unset($filters['search']);
+        parent::applySearchFilters($query, $filters);
     }
 
     /**

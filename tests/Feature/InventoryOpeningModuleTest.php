@@ -404,6 +404,81 @@ class InventoryOpeningModuleTest extends TestCase
         ]);
     }
 
+    public function test_update_rebuilds_a_missing_stock_snapshot_from_the_ledger(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+
+        InventoryStock::query()
+            ->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $opening->warehouse_id,
+                'product_id' => $opening->product_id,
+            ])
+            ->delete();
+
+        $this->putJson("/api/inventory-openings/{$opening->id}", [
+            'quantity' => 12,
+            'unit_cost' => 60,
+            'note' => 'Rebuild snapshot',
+        ])->assertOk();
+
+        $stock = InventoryStock::query()
+            ->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $opening->warehouse_id,
+                'product_id' => $opening->product_id,
+            ])
+            ->firstOrFail();
+
+        $this->assertSame(12.0, (float) $stock->quantity_on_hand);
+        $this->assertSame(720.0, (float) $stock->inventory_value);
+    }
+
+    public function test_update_rebuilds_a_missing_opening_movement_and_snapshot(): void
+    {
+        $opening = $this->createInventoryOpening([
+            'quantity' => 10,
+            'unit_cost' => 50,
+        ]);
+
+        InventoryStockMovement::query()
+            ->where('business_id', $this->business->id)
+            ->where('source_type', InventoryStockMovement::SOURCE_INVENTORY_OPENING)
+            ->where('source_id', $opening->id)
+            ->delete();
+        InventoryStock::query()
+            ->where([
+                'business_id' => $this->business->id,
+                'warehouse_id' => $opening->warehouse_id,
+                'product_id' => $opening->product_id,
+            ])
+            ->delete();
+
+        $this->putJson("/api/inventory-openings/{$opening->id}", [
+            'quantity' => 100,
+            'unit_cost' => 25000,
+            'note' => 'Repair missing ledger',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('inventory_stock_movements', [
+            'business_id' => $this->business->id,
+            'source_type' => InventoryStockMovement::SOURCE_INVENTORY_OPENING,
+            'source_id' => $opening->id,
+            'quantity_delta' => 100,
+            'unit_cost' => 25000,
+        ]);
+        $this->assertDatabaseHas('inventory_stocks', [
+            'business_id' => $this->business->id,
+            'warehouse_id' => $opening->warehouse_id,
+            'product_id' => $opening->product_id,
+            'quantity_on_hand' => 100,
+            'inventory_value' => 2500000,
+        ]);
+    }
+
     public function test_update_with_product_change_resolves_new_product_snapshot_and_unit(): void
     {
         $opening = $this->createInventoryOpening();
@@ -1276,6 +1351,10 @@ class InventoryOpeningModuleTest extends TestCase
             ->assertJsonPath('data.total', 1);
 
         $this->getJson('/api/inventory-openings?product_id='.$product2->id)
+            ->assertOk()
+            ->assertJsonPath('data.total', 2);
+
+        $this->getJson('/api/inventory-openings?keyword=San%20pham%204')
             ->assertOk()
             ->assertJsonPath('data.total', 2);
 

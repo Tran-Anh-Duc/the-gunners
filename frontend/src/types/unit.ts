@@ -6,6 +6,7 @@ export interface UnitListParams {
 	sort_order?: 'asc' | 'desc'
 	code?: string
 	name?: string
+	is_active?: number
 	is_option?: boolean | number
 }
 

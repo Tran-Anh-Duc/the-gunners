@@ -11,6 +11,7 @@ class ProductIndexRequest extends BaseBusinessRequest
             'sku' => ['nullable', 'string'],
             'name' => ['nullable', 'string'],
             'barcode' => ['nullable', 'string'],
+            'search' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
             'category_id' => ['nullable', 'integer'],
             'unit_id' => ['nullable', 'integer'],

@@ -28,6 +28,7 @@ class UserTransform extends TransformerAbstract
         $businessName = $entry->getAttribute('membership_business_name')
             ?? $business?->name
             ?? (app()->bound('jwt_business_name') ? app('jwt_business_name') : '');
+        $businessStatus = $entry->getAttribute('business_status') ?? $business?->status;
         $role = $entry->getAttribute('membership_role') ?? $membership?->role;
         $membershipStatus = $entry->getAttribute('membership_status') ?? $membership?->status;
         $isOwner = array_key_exists('membership_is_owner', $entry->getAttributes())
@@ -39,6 +40,7 @@ class UserTransform extends TransformerAbstract
             'id' => $entry->id,
             'business_id' => $businessId,
             'business_name' => $businessName,
+            'business_status' => $businessStatus,
             'name' => $entry->name,
             'email' => $entry->email,
             'phone' => $entry->phone,
