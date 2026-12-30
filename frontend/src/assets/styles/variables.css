@@ -1,3 +1,91 @@
 :root {
-  --color-primary: #409eff;
+  /* Brand and semantic colors */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-active: #1e40af;
+  --color-primary-subtle: #eff6ff;
+  --color-sidebar: #142b50;
+  --color-sidebar-text: #e2e8f0;
+  --color-sidebar-active: #2456a6;
+  --color-background: #f5f7fc;
+  --color-surface: #ffffff;
+  --color-border: #e2e8f0;
+  --color-border-subtle: #f1f5f9;
+  --color-text-primary: #172554;
+  --color-text-secondary: #64748b;
+  --color-text-disabled: #94a3b8;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-info: #2563eb;
+
+  /* Typography */
+  --font-family-base: Inter, "Be Vietnam Pro", system-ui, sans-serif;
+  --font-size-page-title: 24px;
+  --font-size-section-title: 16px;
+  --font-size-body: 14px;
+  --font-size-table-header: 13px;
+  --font-size-caption: 12px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shape and elevation */
+  --radius-input: 6px;
+  --radius-button: 8px;
+  --radius-card: 12px;
+  --radius-modal: 12px;
+  --radius-badge: 999px;
+  --shadow-card: 0 2px 8px rgb(15 23 42 / 0.06);
+  --shadow-dropdown: 0 8px 24px rgb(15 23 42 / 0.12);
+  --shadow-modal: 0 12px 32px rgb(15 23 42 / 0.16);
+
+  /* Responsive breakpoints */
+  --breakpoint-mobile: 767px;
+  --breakpoint-tablet: 1024px;
+
+  /* Element Plus theme bridge */
+  --el-color-primary: var(--color-primary);
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: var(--color-primary-subtle);
+  --el-color-primary-dark-2: var(--color-primary-hover);
+  --el-color-success: var(--color-success);
+  --el-color-warning: var(--color-warning);
+  --el-color-danger: var(--color-danger);
+  --el-color-info: var(--color-info);
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: #334155;
+  --el-text-color-secondary: var(--color-text-secondary);
+  --el-text-color-placeholder: #94a3b8;
+  --el-text-color-disabled: var(--color-text-disabled);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: #e8eef5;
+  --el-border-color-lighter: var(--color-border-subtle);
+  --el-border-color-extra-light: #f8fafc;
+  --el-fill-color: #f8fafc;
+  --el-fill-color-light: #f1f5f9;
+  --el-fill-color-lighter: #f8fafc;
+  --el-fill-color-blank: var(--color-surface);
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-background);
+  --el-bg-color-overlay: var(--color-surface);
+  --el-border-radius-base: var(--radius-input);
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: var(--radius-badge);
+  --el-font-family: var(--font-family-base);
+  --el-box-shadow-light: var(--shadow-card);
+  --el-box-shadow: var(--shadow-dropdown);
+  --el-box-shadow-dark: var(--shadow-modal);
 }

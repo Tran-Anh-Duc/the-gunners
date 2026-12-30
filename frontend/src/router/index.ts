@@ -37,6 +37,7 @@ const routes: AppRoutes = [
 		meta: {
 			requiresAuth: true,
 			title: 'Admin',
+			breadcrumb: 'Kho hàng',
 		},
 		children: [
 			{
@@ -45,6 +46,7 @@ const routes: AppRoutes = [
 				component: DashboardView,
 				meta: {
 					title: 'Dashboard',
+					breadcrumb: 'Tổng quan',
 				},
 			},
 			{
@@ -53,6 +55,7 @@ const routes: AppRoutes = [
 				component: UserListView,
 				meta: {
 					title: 'Users',
+					breadcrumb: 'Danh mục tài khoản',
 				},
 			},
 			{
@@ -61,6 +64,7 @@ const routes: AppRoutes = [
 				component: UnitListView,
 				meta: {
 					title: 'Units',
+					breadcrumb: 'Danh mục Đơn vị',
 				},
 			},
 			{
@@ -69,6 +73,7 @@ const routes: AppRoutes = [
 				component: WarehouseListView,
 				meta: {
 					title: 'Warehouses',
+					breadcrumb: 'Danh mục Kho',
 				},
 			},
 			{
@@ -77,6 +82,7 @@ const routes: AppRoutes = [
 				component: CategoryListView,
 				meta: {
 					title: 'Categories',
+					breadcrumb: 'Danh mục loại phẩm',
 				},
 			},
 			{
@@ -85,6 +91,7 @@ const routes: AppRoutes = [
 				component: ProductListView,
 				meta: {
 					title: 'Products',
+					breadcrumb: 'Danh mục sản phẩm',
 				},
 			},
 			{
@@ -93,6 +100,7 @@ const routes: AppRoutes = [
 				component: CustomerListView,
 				meta: {
 					title: 'Customers',
+					breadcrumb: 'Danh mục khách hàng (nhận)',
 				},
 			},
 			{
@@ -101,6 +109,7 @@ const routes: AppRoutes = [
 				component: SupplierListView,
 				meta: {
 					title: 'Suppliers',
+					breadcrumb: 'Danh mục khách hàng (nhập)',
 				},
 			},
 			{
@@ -109,6 +118,7 @@ const routes: AppRoutes = [
 				component: InventoryOpeningView,
 				meta: {
 					title: 'Inventory Openings',
+					breadcrumb: 'Tồn đầu kỳ',
 				},
 			},
 			{
@@ -117,6 +127,7 @@ const routes: AppRoutes = [
 				component: WarehouseDocumentView,
 				meta: {
 					title: 'Warehouse Documents',
+					breadcrumb: 'Chứng từ kho',
 				},
 			},
 		],

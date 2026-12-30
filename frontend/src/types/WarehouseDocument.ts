@@ -162,6 +162,9 @@ export interface WarehouseDocumentPayload {
 export interface WarehouseDocumentSearchForm {
 	document_code: string
 	document_type: 'import' | 'export' | null
+	status: 'draft' | 'confirmed' | 'cancelled' | null
+	document_date_from: string
+	document_date_to: string
 }
 
 

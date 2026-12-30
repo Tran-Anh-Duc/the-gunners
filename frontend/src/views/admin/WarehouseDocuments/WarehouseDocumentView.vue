@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import AppTable from '@/components/common/AppTable.vue'
-import type { TableColumn } from '@/types/table.ts'
-import { ref, onMounted, reactive, computed, onUnmounted } from 'vue'
+import type { TableAction, TableColumn } from '@/types/table.ts'
+import { ref, onMounted, reactive, computed, onUnmounted, nextTick } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { ElMessage, ElDescriptions, ElDescriptionsItem } from 'element-plus'
+import {
+	ArrowDown,
+	ArrowUp,
+	Box,
+	Close,
+	Edit,
+	MoreFilled,
+	Plus,
+	Refresh,
+	Search,
+	View,
+	Filter,
+} from '@element-plus/icons-vue'
 import type {
 	WarehouseDocument,
 	WarehouseDocumentFormDetail,
 	WarehouseDocumentFormRequest,
-	WarehouseDocumentListParams,
 	WarehouseDocumentSearchForm,
 } from '@/types/WarehouseDocument.ts'
 import type { ProductOption } from '@/types/product.ts'
@@ -30,32 +42,121 @@ import { getApiErrorMessage, normalizeApiError } from '@/utils/notify.ts'
 import { runConfirmedAction } from '@/utils/actions.ts'
 
 const isMobile = ref(false)
+const mobileLoadingMore = ref(false)
+const mobileDetailList = ref<HTMLElement | null>(null)
+let filterSearchTimer: ReturnType<typeof setTimeout> | undefined
 
 const checkMobile = () => {
 	isMobile.value = window.innerWidth <= 768
 }
 //table
+const documentActions: TableAction[] = [
+	{ key: 'edit', label: 'Sửa', type: 'primary' },
+	{ key: 'view', label: 'Xem chi tiết', type: 'info' },
+	{ key: 'confirm', label: 'Duyệt', type: 'success' },
+	{ key: 'cancel', label: 'Hủy', type: 'danger' },
+	{ key: 'delete', label: 'Xóa', type: 'danger' },
+]
+
 const columns: TableColumn[] = [
-	{ prop: 'document_code', label: 'Mã chứng từ' },
-	{ prop: 'document_type', label: 'Loại chứng từ' },
-	{ prop: 'document_date', label: 'Ngày chứng từ' },
-	{ prop: 'status', label: 'Trạng thái' },
-	{ prop: 'reference_code', label: 'Mã tham chiếu' },
-	{ prop: 'tax_amount', label: 'Tổng tiền thuế' },
-	{ prop: 'total_amount', label: 'Tổng tiền(Bao gồm thuế)' },
-	{ prop: 'created_at', label: 'Ngày tạo' },
 	{
+		key: 'document_code',
+		prop: 'document_code',
+		label: 'Mã chứng từ',
+		minWidth: 145,
+	},
+	{
+		key: 'document_type',
+		prop: 'document_type',
+		label: 'Loại chứng từ',
+		minWidth: 130,
+	},
+	{
+		key: 'document_date',
+		prop: 'document_date',
+		label: 'Ngày chứng từ',
+		minWidth: 125,
+	},
+	{
+		key: 'warehouse',
+		label: 'Kho',
+		minWidth: 150,
+	},
+	{
+		key: 'status',
+		prop: 'status',
+		label: 'Trạng thái',
+		minWidth: 135,
+	},
+	{
+		key: 'total_amount',
+		prop: 'total_amount',
+		label: 'Tổng tiền',
+		minWidth: 145,
+		align: 'right',
+	},
+	{
+		key: 'creator',
+		label: 'Người tạo',
+		minWidth: 135,
+	},
+	{
+		key: 'created_at',
+		prop: 'created_at',
+		label: 'Ngày tạo',
+		minWidth: 140,
+	},
+	{
+		key: 'actions',
 		label: 'Thao tác',
 		type: 'actions',
-		actions: [
-			{ key: 'edit', label: 'Sửa', type: 'primary' },
-			{ key: 'view', label: 'chi tiết', type: 'warning' },
-			{ key: 'confirm', label: 'Duyệt', type: 'success' },
-			{ key: 'cancel', label: 'Hủy', type: 'danger' },
-			{ key: 'delete', label: 'Xóa', type: 'danger' },
-		],
+		width: 190,
+		fixed: 'right',
+		actions: documentActions,
 	},
 ]
+
+const statusPresentation = {
+	draft: { label: 'Nháp', type: 'warning' as const },
+	confirmed: { label: 'Đã xác nhận', type: 'success' as const },
+	cancelled: { label: 'Đã hủy', type: 'danger' as const },
+}
+
+const getStatusPresentation = (status: unknown) =>
+	statusPresentation[String(status) as keyof typeof statusPresentation] ?? {
+		label: 'Không xác định',
+		type: 'info' as const,
+	}
+
+const getDocumentTypeLabel = (documentType: unknown) => {
+	if (documentType === 'import') return 'Nhập kho'
+	if (documentType === 'export') return 'Xuất kho'
+	return 'Không xác định'
+}
+
+const formatTableMoney = (value: unknown) => {
+	if (value === null || value === undefined || value === '') return '-'
+
+	const number = Number(value)
+	return Number.isFinite(number) ? formatMoney(number) : '-'
+}
+
+const formatTableValue = (value: unknown) => {
+	if (value === null || value === undefined || value === '') return '-'
+	return String(value)
+}
+
+const getRowActions = (row: Record<string, unknown>): TableAction[] => {
+	const status = String(row.status ?? '')
+	const allowedKeys =
+		status === 'draft'
+			? ['view', 'edit', 'confirm', 'delete']
+			: status === 'confirmed'
+				? ['view', 'edit', 'cancel']
+				: ['view']
+
+	return documentActions.filter((action) => allowedKeys.includes(action.key))
+}
 //form
 let detailKeySequence = 0
 const createDetailKey = () => `detail-${++detailKeySequence}`
@@ -107,6 +208,7 @@ const createDefaultWarehouseDocumentForm = (): WarehouseDocumentFormRequest => (
 const form = reactive<WarehouseDocumentFormRequest>(createDefaultWarehouseDocumentForm())
 const warehouseDocuments = ref<WarehouseDocument[]>([])
 const loading = ref(false)
+const detailLoading = ref(false)
 const submitLoading = ref(false)
 const fieldErrors = reactive<Record<string, string[]>>({})
 const detailFieldErrors = reactive<Record<string, Record<string, string[]>>>({})
@@ -187,17 +289,56 @@ const pagination = reactive<Pagination>({
 	pageSize: 10,
 	total: 0,
 })
+const mobileHasMore = computed(
+	() => isMobile.value && warehouseDocuments.value.length < pagination.total,
+)
 const searchForm = reactive<WarehouseDocumentSearchForm>({
 	document_code: '',
 	document_type: null,
+	status: null,
+	document_date_from: '',
+	document_date_to: '',
 })
 const resetCreateForm = () => {
 	Object.assign(form, createDefaultWarehouseDocumentForm())
 	clearValidationErrors()
 }
+
+const normalizeDocumentDate = (value: string | null | undefined): string => {
+	if (!value) return ''
+
+	const dateValue = value.trim()
+	const displayDateMatch = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(dateValue)
+	if (displayDateMatch) {
+		return `${displayDateMatch[3]}-${displayDateMatch[2]}-${displayDateMatch[1]}`
+	}
+
+	const isoDateMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateValue)
+	return isoDateMatch ? `${isoDateMatch[1]}-${isoDateMatch[2]}-${isoDateMatch[3]}` : ''
+}
+
+const formatDocumentDateForDisplay = (value: string | null | undefined): string => {
+	const normalizedDate = normalizeDocumentDate(value)
+	if (!normalizedDate) return '-'
+
+	const [year, month, day] = normalizedDate.split('-')
+	return `${day}/${month}/${year}`
+}
+
 const handlePageChange = (page: number) => {
 	pagination.page = page
 	fetchWarehouseDocuments()
+}
+
+const handleMobileLoadMore = async () => {
+	if (mobileLoadingMore.value || !mobileHasMore.value) return
+
+	const previousPage = pagination.page
+	pagination.page = previousPage + 1
+	const loaded = await fetchWarehouseDocuments(true)
+	if (!loaded) {
+		pagination.page = previousPage
+	}
 }
 
 const handleAction = async (payload: { key: string; row: Record<string, unknown> }) => {
@@ -207,8 +348,12 @@ const handleAction = async (payload: { key: string; row: Record<string, unknown>
 			return
 		}
 		modalMode.value = payload.key
-		await getWarehouseDocumentDetail(id)
-		showDrawer.value = true
+		showDrawer.value = false
+		resetCreateForm()
+		const loaded = await getWarehouseDocumentDetail(id)
+		if (loaded) {
+			showDrawer.value = true
+		}
 		return
 	}
 
@@ -262,16 +407,57 @@ const handleAction = async (payload: { key: string; row: Record<string, unknown>
 			await fetchWarehouseDocuments()
 		}
 	}
+
+}
+
+const handleRowAction = (key: string | number | object, row: Record<string, unknown>) => {
+	handleAction({ key: String(key), row })
 }
 
 const handleReset = () => {
+	if (filterSearchTimer) {
+		clearTimeout(filterSearchTimer)
+		filterSearchTimer = undefined
+	}
 	searchForm.document_code = ''
 	searchForm.document_type = null
+	searchForm.status = null
+	searchForm.document_date_from = ''
+	searchForm.document_date_to = ''
 	pagination.page = 1
 	fetchWarehouseDocuments()
 }
 
+const handleInstantFilterChange = () => {
+	if (filterSearchTimer) {
+		clearTimeout(filterSearchTimer)
+		filterSearchTimer = undefined
+	}
+	pagination.page = 1
+	fetchWarehouseDocuments()
+}
+
+const scheduleDocumentCodeSearch = () => {
+	if (filterSearchTimer) {
+		clearTimeout(filterSearchTimer)
+	}
+
+	filterSearchTimer = setTimeout(() => {
+		handleInstantFilterChange()
+		filterSearchTimer = undefined
+	}, 300)
+}
+
 const handleSearch = () => {
+	if (
+		searchForm.document_date_from &&
+		searchForm.document_date_to &&
+		dayjs(searchForm.document_date_from).isAfter(dayjs(searchForm.document_date_to), 'day')
+	) {
+		ElMessage.warning('Từ ngày không được lớn hơn đến ngày.')
+		return
+	}
+
 	pagination.page = 1
 	fetchWarehouseDocuments()
 }
@@ -296,8 +482,17 @@ const formatMoney = (value: number | string | null | undefined): string => {
 
 	return new Intl.NumberFormat('vi-VN').format(number)
 }
-const handleAddDetailRow = () => {
+const handleAddDetailRow = async () => {
 	form.details.push({ ...createDefaultWarehouseDocumentDetail() })
+
+	if (isMobile.value) {
+		await nextTick()
+		const cards = mobileDetailList.value?.querySelectorAll<HTMLElement>(
+			'.mobile-detail-card',
+		)
+		const newCard = cards?.[cards.length - 1]
+		newCard?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+	}
 }
 const handleRemoveDetailRow = (index: number) => {
 	const row = form.details[index]
@@ -308,24 +503,39 @@ const handleRemoveDetailRow = (index: number) => {
 }
 
 //function
-const fetchWarehouseDocuments = async () => {
+const fetchWarehouseDocuments = async (append = false): Promise<boolean> => {
 	try {
-		loading.value = true
+		if (append) {
+			mobileLoadingMore.value = true
+		} else {
+			loading.value = true
+		}
 		const res = await getWarehouseDocumentList({
 			page: pagination.page,
 			per_page: pagination.pageSize,
 			document_code: searchForm.document_code.trim() || undefined,
 			document_type: searchForm.document_type || undefined,
+			status: searchForm.status || undefined,
+			document_date_from: searchForm.document_date_from || undefined,
+			document_date_to: searchForm.document_date_to || undefined,
 		})
 		const responseData = res.data.data
-		warehouseDocuments.value = responseData.items
+		warehouseDocuments.value = append
+			? [...warehouseDocuments.value, ...responseData.items]
+			: responseData.items
 		pagination.page = responseData.current_page ?? 1
 		pagination.pageSize = responseData.per_page ?? 10
 		pagination.total = responseData.total ?? 0
+		return true
 	} catch (error) {
 		ElMessage.error(getApiErrorMessage(error, 'Không thể tải danh sách chứng từ.'))
+		return false
 	} finally {
-		loading.value = false
+		if (append) {
+			mobileLoadingMore.value = false
+		} else {
+			loading.value = false
+		}
 	}
 }
 const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentFormRequest => {
@@ -340,7 +550,7 @@ const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentF
 
 		warehouse_id: data.warehouse?.id ?? null,
 		warehouse_name: data.warehouse?.name ?? null,
-		document_date: dayjs(data.document_date, 'DD/MM/YYYY HH:mm').format('YYYY-MM-DD HH:mm:ss'),
+		document_date: normalizeDocumentDate(data.document_date),
 		status:
 			data.status === 'draft' || data.status === 'confirmed' || data.status === 'cancelled'
 				? data.status
@@ -396,7 +606,9 @@ const mapWarehouseDocumentToForm = (data: WarehouseDocument): WarehouseDocumentF
 				: [createDefaultWarehouseDocumentDetail()],
 	}
 }
-const getWarehouseDocumentDetail = async (id: number) => {
+const getWarehouseDocumentDetail = async (id: number): Promise<boolean> => {
+	detailLoading.value = true
+
 	try {
 		const res = await showWarehouseDocumentApi(id)
 		const data = res.data.data
@@ -412,8 +624,13 @@ const getWarehouseDocumentDetail = async (id: number) => {
 			]
 		}
 		Object.assign(form, mappedData)
+		return true
 	} catch (error) {
 		ElMessage.error(getApiErrorMessage(error, 'Không thể tải chi tiết chứng từ.'))
+		resetCreateForm()
+		return false
+	} finally {
+		detailLoading.value = false
 	}
 }
 
@@ -559,66 +776,321 @@ onMounted(async () => {
 
 onUnmounted(() => {
 	window.removeEventListener('resize', checkMobile)
+	if (filterSearchTimer) {
+		clearTimeout(filterSearchTimer)
+	}
 })
 </script>
 <template>
 	<div class="unit-list-view">
-		<div class="search-box">
-			<div class="search-box__header">
-				<div class="search-box__left">
-					<el-form class="search-form" label-position="top">
-						<el-form-item label="Mã phiếu" class="search-form__item">
-							<el-input
-								v-model="searchForm.document_code"
-								placeholder="Nhập mã phiếu"
-								clearable
-							/>
-						</el-form-item>
-
-						<el-form-item
-							label="Loại phiếu"
-							class="search-form__item search-form__item--status"
-						>
-							<el-select
-								v-model="searchForm.document_type"
-								placeholder="Chọn loại phiếu"
-								clearable
-							>
-								<el-option label="Phiếu nhập" value="import" />
-								<el-option label="Phiếu xuất" value="export" />
-							</el-select>
-						</el-form-item>
-					</el-form>
+		<div class="page-header">
+			<div class="page-header__content">
+				<div class="page-header__icon" aria-hidden="true">
+					<el-icon :size="28"><Box /></el-icon>
 				</div>
-
-				<div class="search-box__right">
-					<div class="search-box__actions">
-						<el-button type="primary" @click="handleSearch">Tìm kiếm</el-button>
-						<el-button @click="handleReset">Đặt lại</el-button>
-					</div>
-
-					<el-button
-						type="success"
-						@click="handleOpenCreateModal"
-						class="search-box__create"
-					>
-						+ Thêm mới
-					</el-button>
+				<div>
+					<h1 class="page-header__title">Chứng từ kho</h1>
+					<p class="page-header__description">
+						Quản lý phiếu nhập, xuất kho và theo dõi trạng thái xử lý chứng từ.
+					</p>
 				</div>
 			</div>
+
+			<el-button
+				type="primary"
+				class="page-header__action"
+				:icon="Plus"
+				@click="handleOpenCreateModal"
+			>
+				Tạo chứng từ
+			</el-button>
+		</div>
+
+		<div class="filter-card">
+			<div class="filter-card__header">
+				<div class="filter-card__title">
+					<el-icon><Filter /></el-icon>
+					<span>Bộ lọc tìm kiếm</span>
+				</div>
+			</div>
+
+			<el-form class="filter-form" label-position="top" @submit.prevent="handleSearch">
+				<el-form-item label="Mã chứng từ" class="filter-form__item">
+					<el-input
+						v-model="searchForm.document_code"
+						placeholder="Nhập mã chứng từ..."
+						clearable
+						@input="scheduleDocumentCodeSearch"
+					/>
+				</el-form-item>
+
+				<el-form-item label="Loại chứng từ" class="filter-form__item">
+					<el-select
+						v-model="searchForm.document_type"
+						placeholder="Tất cả"
+						clearable
+						@change="handleInstantFilterChange"
+					>
+						<el-option label="Nhập kho" value="import" />
+						<el-option label="Xuất kho" value="export" />
+					</el-select>
+				</el-form-item>
+
+				<el-form-item label="Trạng thái" class="filter-form__item">
+					<el-select
+						v-model="searchForm.status"
+						placeholder="Tất cả"
+						clearable
+						@change="handleInstantFilterChange"
+					>
+						<el-option label="Nháp" value="draft" />
+						<el-option label="Đã xác nhận" value="confirmed" />
+						<el-option label="Đã hủy" value="cancelled" />
+					</el-select>
+				</el-form-item>
+
+				<el-form-item label="Từ ngày" class="filter-form__item">
+					<el-date-picker
+						v-model="searchForm.document_date_from"
+						type="date"
+						placeholder="dd/mm/yyyy"
+						format="DD/MM/YYYY"
+						value-format="YYYY-MM-DD"
+						clearable
+					/>
+				</el-form-item>
+
+				<el-form-item label="Đến ngày" class="filter-form__item">
+					<el-date-picker
+						v-model="searchForm.document_date_to"
+						type="date"
+						placeholder="dd/mm/yyyy"
+						format="DD/MM/YYYY"
+						value-format="YYYY-MM-DD"
+						clearable
+					/>
+				</el-form-item>
+
+				<div class="filter-form__actions">
+					<el-button type="primary" :icon="Search" native-type="submit">
+						Tìm kiếm
+					</el-button>
+					<el-button :icon="Refresh" @click="handleReset">Đặt lại</el-button>
+				</div>
+			</el-form>
 		</div>
 
 		<AppTable
+			v-if="!isMobile"
 			:data="warehouseDocuments"
 			:columns="columns"
 			:loading="loading"
 			:pagination="pagination"
 			@action="handleAction"
 			@page-change="handlePageChange"
-		/>
+		>
+			<template #cell-document_code="{ row }">
+				<span class="document-code-cell">{{ formatTableValue(row.document_code) }}</span>
+			</template>
+
+			<template #cell-document_type="{ row }">
+				<span class="document-type-cell">
+					<el-icon
+						:class="
+							row.document_type === 'import'
+								? 'document-type-cell__icon--import'
+								: 'document-type-cell__icon--export'
+						"
+					>
+						<ArrowDown v-if="row.document_type === 'import'" />
+						<ArrowUp v-else />
+					</el-icon>
+					<span>{{ getDocumentTypeLabel(row.document_type) }}</span>
+				</span>
+			</template>
+
+			<template #cell-document_date="{ row }">
+				{{ formatDocumentDateForDisplay(row.document_date) }}
+			</template>
+
+			<template #cell-warehouse="{ row }">
+				{{ formatTableValue(row.warehouse?.name) }}
+			</template>
+
+			<template #cell-status="{ row }">
+				<el-tag :type="getStatusPresentation(row.status).type" effect="light">
+					{{ getStatusPresentation(row.status).label }}
+				</el-tag>
+			</template>
+
+
+
+			<template #cell-total_amount="{ row }">
+				<strong class="document-money-cell">{{ formatTableMoney(row.total_amount) }}</strong>
+			</template>
+
+			<template #cell-creator="{ row }">
+				{{ formatTableValue(row.creator?.name) }}
+			</template>
+
+			<template #cell-created_at="{ row }">
+				{{ formatDocumentDateForDisplay(row.created_at) }}
+			</template>
+
+			<template #cell-actions="{ row }">
+				<div class="document-table__actions">
+					<el-button
+						link
+						type="primary"
+						:icon="View"
+						@click="handleAction({ key: 'view', row })"
+					>
+						Xem
+					</el-button>
+
+					<el-dropdown
+						v-if="getRowActions(row).some((action) => action.key !== 'view')"
+						trigger="click"
+						@command="(command) => handleRowAction(command, row)"
+					>
+						<el-button
+							:icon="MoreFilled"
+							circle
+							plain
+							aria-label="Thao tác chứng từ"
+						/>
+						<template #dropdown>
+							<el-dropdown-menu>
+								<template
+									v-for="action in getRowActions(row)"
+									:key="action.key"
+								>
+									<el-dropdown-item v-if="action.key !== 'view'" :command="action.key">
+										{{ action.label }}
+									</el-dropdown-item>
+								</template>
+							</el-dropdown-menu>
+						</template>
+					</el-dropdown>
+				</div>
+			</template>
+		</AppTable>
+
+		<div v-else class="mobile-document-list" v-loading="loading">
+			<div v-if="warehouseDocuments.length" class="mobile-document-list__items">
+				<article
+					v-for="row in warehouseDocuments"
+					:key="row.id"
+					class="mobile-document-card"
+				>
+					<div class="mobile-document-card__header">
+						<span class="document-code-cell">
+							{{ formatTableValue(row.document_code) }}
+						</span>
+						<el-tag :type="getStatusPresentation(row.status).type" effect="light">
+							{{ getStatusPresentation(row.status).label }}
+						</el-tag>
+					</div>
+
+					<div class="mobile-document-card__meta">
+						<div class="mobile-document-card__field">
+							<span>Loại chứng từ</span>
+							<strong class="document-type-cell">
+								<el-icon
+									:class="
+										row.document_type === 'import'
+											? 'document-type-cell__icon--import'
+											: 'document-type-cell__icon--export'
+									"
+								>
+									<ArrowDown v-if="row.document_type === 'import'" />
+									<ArrowUp v-else />
+								</el-icon>
+								{{ getDocumentTypeLabel(row.document_type) }}
+							</strong>
+						</div>
+						<div class="mobile-document-card__field">
+							<span>Ngày chứng từ</span>
+							<strong>{{ formatDocumentDateForDisplay(row.document_date) }}</strong>
+						</div>
+						<div class="mobile-document-card__field">
+							<span>Kho</span>
+							<strong>{{ formatTableValue(row.warehouse?.name) }}</strong>
+						</div>
+						<div class="mobile-document-card__field">
+							<span>Tổng tiền</span>
+							<strong class="mobile-document-card__amount">
+								{{ formatTableMoney(row.total_amount) }}
+							</strong>
+						</div>
+					</div>
+
+					<div class="mobile-document-card__actions">
+						<el-button
+							type="primary"
+							plain
+							:icon="View"
+							@click="handleAction({ key: 'view', row })"
+						>
+							Xem chi tiết
+						</el-button>
+						<el-dropdown
+							v-if="getRowActions(row).some((action) => action.key !== 'view')"
+							trigger="click"
+							popper-class="mobile-document-actions-popper"
+							@command="(command) => handleRowAction(command, row)"
+						>
+							<el-button
+								:icon="MoreFilled"
+								plain
+								aria-label="Thao tác chứng từ"
+							>
+								Thao tác
+							</el-button>
+							<template #dropdown>
+								<el-dropdown-menu>
+									<template
+										v-for="action in getRowActions(row)"
+										:key="action.key"
+									>
+										<el-dropdown-item
+											v-if="action.key !== 'view'"
+											:command="action.key"
+											:icon="action.key === 'edit' ? Edit : Close"
+											:class="`mobile-document-action--${action.key}`"
+										>
+											{{ action.label }}
+										</el-dropdown-item>
+									</template>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+					</div>
+				</article>
+			</div>
+			<div v-else class="mobile-document-list__empty">Không có dữ liệu</div>
+		</div>
+
+		<div v-if="isMobile && pagination.total" class="mobile-document-pagination">
+			<span class="mobile-document-pagination__summary">
+				Đã hiển thị {{ warehouseDocuments.length }} / {{ pagination.total }} chứng từ
+			</span>
+			<el-button
+				v-if="mobileHasMore"
+				class="mobile-document-pagination__button"
+				:loading="mobileLoadingMore"
+				@click="handleMobileLoadMore"
+			>
+				Tải thêm
+			</el-button>
+			<span v-else class="mobile-document-pagination__complete">
+				Đã hiển thị tất cả chứng từ
+			</span>
+		</div>
 
 		<el-drawer
 			v-model="showDrawer"
+			class="warehouse-document-drawer"
 			:size="isMobile ? '100%' : modalMode === 'view' ? '90%' : '90%'"
 			:with-header="true"
 			:destroy-on-close="false"
@@ -628,23 +1100,27 @@ onUnmounted(() => {
 				<div class="drawer-title">
 					{{
 						modalMode === 'create'
-							? 'Tạo mới phiếu kho'
+							? 'Tạo chứng từ kho'
 							: modalMode === 'edit'
-								? 'Cập nhật phiếu kho'
-								: 'Chi tiết phiếu kho'
+								? 'Cập nhật chứng từ kho'
+								: 'Chi tiết chứng từ'
 					}}
 				</div>
 			</template>
 
-			<div v-loading="loading">
+			<div v-loading="detailLoading">
 				<template v-if="modalMode === 'view'">
 					<div class="document-overview">
 						<el-row :gutter="0">
-							<el-col :xs="36" :sm="36" :md="12">
+							<el-col :xs="24" :sm="24" :md="12">
 								<el-card>
 									<div class="overview-card__title">Thông tin chứng từ</div>
 
-									<el-descriptions :column="2" border label-width="140px">
+									<el-descriptions
+										:column="isMobile ? 1 : 2"
+										border
+										:label-width="isMobile ? 105 : 140"
+									>
 										<el-descriptions-item label="Mã chứng từ">
 											{{ form.document_code }}
 										</el-descriptions-item>
@@ -658,20 +1134,16 @@ onUnmounted(() => {
 										</el-descriptions-item>
 
 										<el-descriptions-item label="Ngày chứng từ">
-											{{ form.document_date }}
+											{{ formatDocumentDateForDisplay(form.document_date) }}
 										</el-descriptions-item>
 
 										<el-descriptions-item label="Trạng thái">
 											<el-tag
 												:type="
-													form.status === 'confirmed' ? 'success' : 'info'
+													getStatusPresentation(form.status).type
 												"
 											>
-												{{
-													form.status === 'confirmed'
-														? 'Đã xác nhận'
-														: form.status
-												}}
+												{{ getStatusPresentation(form.status).label }}
 											</el-tag>
 										</el-descriptions-item>
 
@@ -686,11 +1158,15 @@ onUnmounted(() => {
 								</el-card>
 							</el-col>
 
-							<el-col :xs="36" :sm="36" :md="12">
+							<el-col :xs="24" :sm="24" :md="12">
 								<el-card>
 									<div class="overview-card__title">Thông tin xử lý</div>
 
-									<el-descriptions :column="2" border label-width="140px">
+									<el-descriptions
+										:column="isMobile ? 1 : 2"
+										border
+										:label-width="isMobile ? 105 : 140"
+									>
 										<el-descriptions-item label="Người tạo">
 											{{ form.creator_name || '-' }}
 										</el-descriptions-item>
@@ -708,7 +1184,7 @@ onUnmounted(() => {
 										</el-descriptions-item>
 
 										<el-descriptions-item label="Người cập nhật">
-											{{ form.approver_name || '-' }}
+											{{ form.updater_name || '-' }}
 										</el-descriptions-item>
 
 										<el-descriptions-item label="Ngày cập nhật">
@@ -721,7 +1197,8 @@ onUnmounted(() => {
 					</div>
 					<div>
 						<el-card class="detail-table-card">
-							<el-table :data="form?.details ?? []" border style="width: 100%">
+							<div class="drawer-table-scroll">
+								<el-table :data="form?.details ?? []" border style="width: 100%">
 								<el-table-column
 									prop="product_name"
 									label="Sản phẩm"
@@ -770,7 +1247,8 @@ onUnmounted(() => {
 										{{ formatMoney(row.total_price) }}
 									</template>
 								</el-table-column>
-							</el-table>
+								</el-table>
+							</div>
 						</el-card>
 					</div>
 					<div class="document-footer">
@@ -904,24 +1382,6 @@ onUnmounted(() => {
 													/>
 												</el-form-item>
 											</el-col>
-											<el-col :span="12">
-												<el-form-item label="Trạng thái">
-													<el-select
-														v-model="form.status"
-														style="width: 100%"
-													>
-														<el-option label="Nháp" value="draft" />
-														<el-option
-															label="Đã xác nhận"
-															value="confirmed"
-														/>
-														<el-option
-															label="Đã hủy"
-															value="cancelled"
-														/>
-													</el-select>
-												</el-form-item>
-											</el-col>
 										</el-row>
 									</el-form>
 								</el-card>
@@ -1004,6 +1464,7 @@ onUnmounted(() => {
 						<div class="overview-card__title detail-section__header">
 							<span>Chi tiết sản phẩm</span>
 							<el-button
+								v-if="!isMobile"
 								type="primary"
 								style="margin-left: 5px"
 								plain
@@ -1014,7 +1475,150 @@ onUnmounted(() => {
 						</div>
 
 						<el-form :model="form">
-							<el-table :data="form.details" border style="width: 100%">
+							<div
+								v-if="isMobile"
+								ref="mobileDetailList"
+								class="mobile-detail-list"
+							>
+								<div
+									v-for="(row, index) in form.details"
+									:key="row.clientKey"
+									class="mobile-detail-card"
+								>
+									<div class="mobile-detail-card__header">
+										<strong>Dòng {{ index + 1 }}</strong>
+										<el-button
+											type="danger"
+											link
+											@click="handleRemoveDetailRow(index)"
+										>
+											Xóa dòng
+										</el-button>
+									</div>
+
+									<el-form-item
+										label="Sản phẩm"
+										:prop="`details.${index}.product_id`"
+										:error="detailFieldError(row, 'product_id')"
+									>
+										<el-select
+											v-model="row.product_id"
+											filterable
+											remote
+											clearable
+											:remote-method="
+												(query: string) => handleSearchProduct(query, row)
+											"
+											:loading="row.product_loading"
+											@change="
+												(value: number | null) =>
+													handleSelectProduct(value, row)
+											"
+											placeholder="Chọn sản phẩm"
+											style="width: 100%"
+										>
+											<el-option
+												v-for="item in row.product_options"
+												:key="item.id"
+												:label="`${item.sku} - ${item.name}`"
+												:value="item.id"
+											/>
+										</el-select>
+									</el-form-item>
+
+									<div class="mobile-detail-card__grid">
+										<el-form-item
+											label="Đơn vị"
+											:prop="`details.${index}.unit_id`"
+											:error="detailFieldError(row, 'unit_id')"
+										>
+											<el-input v-model="row.unit_name" readonly />
+										</el-form-item>
+
+										<el-form-item
+											label="Số lượng"
+											:prop="`details.${index}.quantity`"
+											:error="detailFieldError(row, 'quantity')"
+										>
+											<el-input-number
+												v-model="row.quantity"
+												:min="1"
+												style="width: 100%"
+												@change="
+													handleQuantityChange(row);
+													clearDetailFieldError(row, 'quantity')
+												"
+											/>
+										</el-form-item>
+
+										<el-form-item
+											label="Đơn giá"
+											:prop="`details.${index}.unit_price`"
+											:error="detailFieldError(row, 'unit_price')"
+										>
+											<el-input-number
+												v-model="row.unit_price"
+												:min="0"
+												:precision="2"
+												style="width: 100%"
+												@change="
+													handleUnitPriceChange(row);
+													clearDetailFieldError(row, 'unit_price')
+												"
+											/>
+										</el-form-item>
+
+										<el-form-item
+											label="Thuế (%)"
+											:prop="`details.${index}.tax_rate`"
+											:error="detailFieldError(row, 'tax_rate')"
+										>
+											<el-select
+												v-model="row.tax_rate"
+												placeholder="Chọn thuế"
+												style="width: 100%"
+												@change="
+													handleTaxRateChange(row);
+													clearDetailFieldError(row, 'tax_rate')
+												"
+											>
+												<el-option label="8%" :value="8" />
+												<el-option label="10%" :value="10" />
+											</el-select>
+										</el-form-item>
+
+										<div class="mobile-detail-card__amount">
+											<span>Thành tiền</span>
+											<strong>{{ formatMoney(row.total_price) }}</strong>
+										</div>
+									</div>
+
+									<el-form-item
+										label="Ghi chú"
+										:prop="`details.${index}.note`"
+										:error="detailFieldError(row, 'note')"
+									>
+										<el-input
+											v-model="row.note"
+											placeholder="Nhập ghi chú"
+											@input="clearDetailFieldError(row, 'note')"
+										/>
+									</el-form-item>
+								</div>
+							</div>
+
+							<el-button
+								v-if="isMobile"
+								class="mobile-detail-list__add"
+								type="primary"
+								plain
+								@click="handleAddDetailRow"
+							>
+								+ Thêm dòng
+							</el-button>
+
+							<div v-if="!isMobile" class="drawer-table-scroll">
+								<el-table :data="form.details" border style="width: 100%">
 							<el-table-column label="Sản phẩm" min-width="220">
 								<template #default="{ row, $index }">
 									<el-form-item
@@ -1159,7 +1763,8 @@ onUnmounted(() => {
 									</el-button>
 								</template>
 							</el-table-column>
-							</el-table>
+								</el-table>
+							</div>
 						</el-form>
 					</el-card>
 				</template>
@@ -1167,7 +1772,9 @@ onUnmounted(() => {
 
 			<template #footer>
 				<div class="drawer-footer">
-					<el-button @click="handleCloseCreateModal">Đóng</el-button>
+					<el-button @click="handleCloseCreateModal">
+						{{ modalMode === 'view' ? 'Đóng' : 'Hủy' }}
+					</el-button>
 
 					<el-button
 						v-if="modalMode !== 'view'"
@@ -1175,7 +1782,7 @@ onUnmounted(() => {
 						:loading="submitLoading"
 						@click="handleSubmit"
 					>
-						{{ modalMode === 'create' ? 'Tạo mới' : 'Cập nhật' }}
+						{{ modalMode === 'create' ? 'Tạo chứng từ' : 'Lưu thay đổi' }}
 					</el-button>
 				</div>
 			</template>
@@ -1183,101 +1790,228 @@ onUnmounted(() => {
 	</div>
 </template>
 <style scoped>
-.search-box__header {
+.page-header {
 	display: flex;
-	justify-content: space-between;
 	align-items: flex-start;
-	gap: 16px;
+	justify-content: space-between;
+	gap: var(--space-6);
+	margin-bottom: var(--space-6);
 }
 
-.search-box__left {
-	flex: 1;
+.page-header__content {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-4);
 	min-width: 0;
 }
 
-.search-form {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 12px 16px;
+.page-header__icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 52px;
+	width: 52px;
+	height: 52px;
+	border-radius: var(--radius-card);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
 }
 
-.search-form__item {
-	width: 220px;
+.page-header__title {
+	margin: 0;
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.25;
+}
+
+.page-header__description {
+	max-width: 720px;
+	margin: var(--space-2) 0 0;
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.page-header__action {
+	flex-shrink: 0;
+	min-height: 40px;
+}
+
+.filter-card {
+	margin-bottom: var(--space-6);
+	padding: var(--space-6);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.filter-card__header {
+	margin-bottom: var(--space-4);
+}
+
+.filter-card__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-section-title);
+	font-weight: var(--font-weight-semibold);
+}
+
+.filter-card__title .el-icon {
+	color: var(--color-primary);
+	font-size: 18px;
+}
+
+.filter-form {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+	gap: var(--space-4);
+	align-items: end;
+}
+
+.filter-form__item {
+	min-width: 0;
 	margin-bottom: 0;
 }
 
-.search-form__item--status {
-	width: 220px;
-}
-
-.search-form__item :deep(.el-input),
-.search-form__item :deep(.el-select) {
+.filter-form__item :deep(.el-input),
+.filter-form__item :deep(.el-select),
+.filter-form__item :deep(.el-date-editor) {
 	width: 100%;
 }
 
-:deep(.search-form__item .el-form-item__label) {
-	padding-bottom: 6px;
+.filter-form__item :deep(.el-form-item__label) {
+	padding-bottom: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-caption);
+	font-weight: var(--font-weight-medium);
 	line-height: 1.2;
-	font-weight: 500;
 }
 
-.search-box__right {
+.filter-form__actions {
 	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	flex-shrink: 0;
+	gap: var(--space-2);
+	padding-bottom: 1px;
 }
 
-.search-box__actions {
-	display: flex;
-	gap: 8px;
+.filter-form__actions .el-button {
+	min-width: 104px;
 }
 
-:deep(.search-box__actions .el-button) {
-	min-width: 110px;
-}
+@media (max-width: 1199px) {
+	.filter-form {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
 
-.search-box__create {
-	white-space: nowrap;
-}
-
-.search-box {
-	margin-bottom: 15px;
+	.filter-form__actions {
+		grid-column: 1 / -1;
+		justify-content: flex-end;
+	}
 }
 
 @media (max-width: 768px) {
-	.search-box__header {
+	.page-header {
 		flex-direction: column;
-		align-items: stretch;
+		gap: var(--space-4);
 	}
 
-	.search-box__right {
-		flex-direction: column;
+	.page-header__content {
 		width: 100%;
 	}
 
-	.search-form {
-		width: 100%;
-		gap: 12px;
-	}
-
-	.search-form__item,
-	.search-form__item--status {
+	.page-header__action {
 		width: 100%;
 	}
 
-	.search-box__actions {
-		width: 100%;
+	.filter-card {
+		padding: var(--space-4);
 	}
 
-	:deep(.search-box__actions .el-button) {
-		flex: 1;
+	.filter-form {
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-3);
+	}
+
+	.filter-form__actions {
+		display: grid;
+		grid-column: auto;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		padding-top: var(--space-2);
+	}
+
+	.filter-form__actions .el-button {
 		min-width: 0;
+		margin-left: 0;
+	}
+}
+
+@media (max-width: 380px) {
+	.page-header__icon {
+		flex-basis: 44px;
+		width: 44px;
+		height: 44px;
 	}
 
-	.search-box__create {
-		width: 100%;
+	.page-header__title {
+		font-size: 20px;
 	}
+
+	.filter-form__actions {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.document-code-cell {
+	color: var(--color-primary);
+	font-weight: var(--font-weight-semibold);
+}
+
+.document-type-cell {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.document-type-cell__icon--import {
+	color: var(--color-success);
+}
+
+.document-type-cell__icon--export {
+	color: var(--color-warning);
+}
+
+.document-money-cell {
+	display: inline-block;
+	min-width: 100%;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.document-table__actions {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.document-table__actions :deep(.el-button) {
+	margin-left: 0;
+}
+
+.mobile-document-list,
+.mobile-document-pagination {
+	display: none;
+}
+
+:deep(.app-table__table .el-table__fixed-right .cell) {
+	overflow: visible;
+	text-overflow: clip;
 }
 
 .document-overview {
@@ -1288,98 +2022,287 @@ onUnmounted(() => {
 }
 
 :deep(.document-overview .el-col) {
-	padding-right: 8px;
-	padding-left: 8px;
-	margin-bottom: 16px;
+	padding-right: var(--space-2);
+	padding-left: var(--space-2);
+	margin-bottom: var(--space-4);
 	box-sizing: border-box;
 }
 
 .overview-card__title {
-	margin-bottom: 5px;
-	font-weight: 600;
+	margin-bottom: var(--space-2);
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
 }
 
 :deep(.detail-table-card) {
-	margin: 16px 10px 0;
+	margin: var(--space-4) var(--space-3) 0;
+}
+
+.drawer-table-scroll {
+	width: 100%;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+}
+
+.drawer-table-scroll :deep(.el-table) {
+	min-width: 860px;
+}
+
+.mobile-detail-list {
+	display: none;
+}
+
+.mobile-detail-card__amount {
+	display: grid;
+	align-content: center;
+	gap: 4px;
+	min-height: 40px;
+	padding-top: 2px;
+}
+
+.mobile-detail-card__amount span {
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-caption);
+}
+
+.mobile-detail-card__amount strong {
+	color: var(--color-primary);
+	font-size: var(--font-size-body);
 }
 
 .document-footer {
 	display: flex;
 	gap: 16px;
-	margin-top: 16px;
+	margin-top: var(--space-4);
 }
 
-/* LEFT */
 .document-note {
 	flex: 1;
-	background: #fff;
-	border: 1px solid #ebeef5;
-	border-radius: 8px;
-	padding: 12px 16px;
-	margin-left: 10px;
+	min-width: 0;
+	background: var(--color-surface);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	padding: var(--space-3) var(--space-4);
+	margin-left: var(--space-3);
 }
 
 .document-note__title {
-	font-weight: 600;
-	margin-bottom: 8px;
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+	margin-bottom: var(--space-2);
 }
 
 .document-note__content {
-	color: #606266;
+	color: var(--color-text-secondary);
+	overflow-wrap: anywhere;
 }
 
-/* RIGHT */
 .document-summary {
 	width: 320px;
-	background: #fff;
-	border: 1px solid #ebeef5;
-	border-radius: 8px;
-	padding: 12px 16px;
-	margin-right: 10px;
+	max-width: 100%;
+	background: var(--color-surface);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	padding: var(--space-3) var(--space-4);
+	margin-right: var(--space-3);
+}
+
+@media (max-width: 768px) {
+	.mobile-document-list {
+		display: block;
+		min-height: 160px;
+	}
+
+	.mobile-document-list__items {
+		display: grid;
+		gap: var(--space-3);
+	}
+
+	.mobile-document-card {
+		display: grid;
+		gap: var(--space-4);
+		padding: var(--space-4);
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-card);
+		background: var(--color-surface);
+		box-shadow: var(--shadow-card);
+	}
+
+	.mobile-document-card__header,
+	.mobile-document-card__actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+	}
+
+	.mobile-document-card__header {
+		padding-bottom: var(--space-3);
+		border-bottom: 1px solid var(--color-border);
+	}
+
+	.mobile-document-card__meta {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-3);
+	}
+
+	.mobile-document-card__field {
+		display: grid;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.mobile-document-card__field > span {
+		color: var(--color-text-secondary);
+		font-size: var(--font-size-caption);
+	}
+
+	.mobile-document-card__field > strong {
+		min-width: 0;
+		color: var(--color-text-primary);
+		font-size: var(--font-size-body);
+		overflow-wrap: anywhere;
+	}
+
+	.mobile-document-card__field .document-type-cell {
+		display: inline-flex;
+	}
+
+	.mobile-document-card__amount {
+		color: var(--color-primary) !important;
+	}
+
+	.mobile-document-card__actions {
+		justify-content: stretch;
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--color-border-subtle);
+	}
+
+	.mobile-document-card__actions > .el-dropdown {
+		flex: 0 0 108px;
+	}
+
+	.mobile-document-card__actions > .el-button,
+	.mobile-document-card__actions :deep(.el-dropdown > .el-button) {
+		min-height: 40px;
+	}
+
+	.mobile-document-card__actions > .el-button {
+		flex: 1 1 auto;
+	}
+
+	.mobile-document-card__actions :deep(.el-dropdown > .el-button) {
+		width: 100%;
+		margin-left: 0;
+	}
+
+	.mobile-document-list__empty {
+		padding: var(--space-8) var(--space-4);
+		border: 1px dashed var(--color-border);
+		border-radius: var(--radius-card);
+		color: var(--color-text-secondary);
+		text-align: center;
+		background: var(--color-surface);
+	}
+
+	:deep(.mobile-document-actions-popper) {
+		min-width: 144px;
+		padding: var(--space-2) 0;
+		border-radius: var(--radius-button);
+	}
+
+	:deep(.mobile-document-actions-popper .el-dropdown-menu__item) {
+		min-height: 44px;
+		gap: var(--space-2);
+		padding: 0 var(--space-4);
+		font-size: var(--font-size-body);
+	}
+
+	:deep(.mobile-document-actions-popper .mobile-document-action--edit) {
+		color: var(--color-primary);
+	}
+
+	:deep(.mobile-document-actions-popper .mobile-document-action--cancel) {
+		color: var(--color-danger);
+	}
+
+	:deep(.mobile-document-actions-popper .mobile-document-action--edit:hover) {
+		background: var(--color-primary-subtle);
+		color: var(--color-primary-hover);
+	}
+
+	:deep(.mobile-document-actions-popper .mobile-document-action--cancel:hover) {
+		background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+		color: var(--color-danger);
+	}
+
+	.mobile-document-pagination {
+		display: grid;
+		justify-items: center;
+		gap: var(--space-2);
+		margin-top: var(--space-4);
+	}
+
+	.mobile-document-pagination__summary,
+	.mobile-document-pagination__complete {
+		color: var(--color-text-secondary);
+		font-size: var(--font-size-caption);
+		text-align: center;
+	}
+
+	.mobile-document-pagination__button {
+		width: 100%;
+		max-width: 240px;
+	}
+}
+
+@media (max-width: 380px) {
+	.mobile-document-card {
+		padding: var(--space-3);
+	}
+
+	.mobile-document-card__meta {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 .document-summary__row {
 	display: flex;
 	justify-content: space-between;
-	padding: 6px 0;
+	gap: var(--space-4);
+	padding: var(--space-2) 0;
 }
 
 .document-summary__row--total {
-	font-size: 16px;
-	font-weight: 700;
-	border-top: 1px solid #ebeef5;
-	margin-top: 8px;
-	padding-top: 10px;
+	color: var(--color-text-primary);
+	font-size: var(--font-size-section-title);
+	font-weight: var(--font-weight-bold);
+	border-top: 1px solid var(--color-border);
+	margin-top: var(--space-2);
+	padding-top: var(--space-3);
 }
 
 .drawer-title {
-	font-size: 20px;
-	font-weight: 600;
-	color: #1f2d3d; /* đậm hơn 1 chút */
+	color: var(--color-text-primary);
+	font-size: var(--font-size-section-title);
+	font-weight: var(--font-weight-semibold);
 }
 
 .document-overview-form {
+	min-width: 0;
 	overflow-x: hidden;
-	padding: 0 20px;
+	padding: 0 var(--space-6);
 	box-sizing: border-box;
 }
 
 .document-form-section :deep(.el-form-item__label) {
-	font-weight: 500;
-	color: #303133;
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-medium);
 }
 
 .document-form-section :deep(.el-form-item) {
-	margin-bottom: 16px;
-}
-
-.document-form-section :deep(.el-form-item__label) {
-	font-weight: 500;
-	color: #303133;
-}
-
-.document-form-section :deep(.el-form-item) {
-	margin-bottom: 16px;
+	margin-bottom: var(--space-4);
 }
 
 .document-form-section :deep(.el-input.is-disabled .el-input__wrapper),
@@ -1388,6 +2311,159 @@ onUnmounted(() => {
 }
 
 .document-form-section :deep(input[readonly]) {
-	color: #606266;
+	color: var(--color-text-secondary);
+}
+
+.detail-section__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	flex-wrap: wrap;
+}
+
+.detail-section__header :deep(.el-button) {
+	margin-left: 0 !important;
+}
+
+.drawer-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--space-2);
+	width: 100%;
+}
+
+.warehouse-document-drawer :deep(.el-drawer__header) {
+	margin-bottom: 0;
+	padding: var(--space-4) var(--space-6);
+	border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.warehouse-document-drawer :deep(.el-drawer__body) {
+	min-width: 0;
+	padding: var(--space-4) 0;
+	overflow-x: hidden;
+}
+
+.warehouse-document-drawer :deep(.el-drawer__footer) {
+	padding: var(--space-3) var(--space-6);
+	border-top: 1px solid var(--color-border-subtle);
+}
+
+@media (max-width: 768px) {
+	.warehouse-document-drawer :deep(.el-drawer__header) {
+		padding: var(--space-4);
+	}
+
+	.warehouse-document-drawer :deep(.el-drawer__footer) {
+		padding: var(--space-3) var(--space-4);
+	}
+
+	.document-footer {
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+
+	.document-note,
+	.document-summary {
+		width: auto;
+		margin-right: var(--space-3);
+		margin-left: var(--space-3);
+	}
+
+	.document-overview-form {
+		padding: 0 var(--space-4);
+	}
+
+	.mobile-detail-list {
+		display: grid;
+		gap: var(--space-3);
+	}
+
+	.mobile-detail-card {
+		display: grid;
+		gap: var(--space-3);
+		padding: var(--space-4);
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-card);
+		background: var(--color-surface);
+	}
+
+	.mobile-detail-card__header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding-bottom: var(--space-2);
+		border-bottom: 1px solid var(--color-border-subtle);
+		color: var(--color-text-primary);
+	}
+
+	.mobile-detail-card__grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0 var(--space-3);
+	}
+
+	.mobile-detail-list__add {
+		width: 100%;
+		margin-top: var(--space-3);
+		margin-left: 0;
+	}
+
+	.mobile-detail-card :deep(.el-form-item) {
+		margin-bottom: var(--space-3);
+	}
+
+	.drawer-footer .el-button {
+		min-width: 0;
+	}
+}
+
+@media (max-width: 480px) {
+	.document-form-section :deep(.el-col-12) {
+		width: 100%;
+		max-width: 100%;
+		flex: 0 0 100%;
+	}
+
+	.detail-section__header {
+		align-items: stretch;
+	}
+
+	.detail-section__header > span,
+	.detail-section__header :deep(.el-button) {
+		width: 100%;
+	}
+
+	.mobile-detail-card {
+		padding: var(--space-3);
+	}
+
+	.mobile-detail-card__grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.drawer-footer {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.drawer-footer .el-button {
+		width: 100%;
+		margin-left: 0;
+	}
+}
+
+@media (max-width: 380px) {
+	.document-note,
+	.document-summary {
+		margin-right: var(--space-2);
+		margin-left: var(--space-2);
+	}
+
+	.warehouse-document-drawer :deep(.el-drawer__body) {
+		padding-top: var(--space-3);
+	}
 }
 </style>

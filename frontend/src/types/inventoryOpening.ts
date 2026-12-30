@@ -96,7 +96,7 @@ export interface InventoryOpeningForm {
 	product_id?: number
 	opening_date: string
 	quantity?: number
-	unit_cost?: number
+	unit_cost?: number | null
 	note?: string | null
 }
 
