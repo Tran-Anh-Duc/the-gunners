@@ -160,6 +160,37 @@ class NameSlugSearchApiTest extends TestCase
         $this->assertListContainsName('/api/products?name=san%20pham%20sac%20nhanh', 'Sản phẩm sạc nhanh');
     }
 
+    public function test_option_search_matches_warehouse_and_product_identifiers(): void
+    {
+        $warehouseResponse = $this->getJson('/api/warehouses?is_option=1&search=chinh%20ha%20noi');
+        $warehouseResponse->assertOk();
+        $this->assertSame(
+            ['Kho Chính Hà Nội'],
+            collect($warehouseResponse->json('data'))->pluck('name')->all(),
+        );
+
+        $productResponse = $this->getJson('/api/products?is_option=1&search=SKU-SLUG-001');
+        $productResponse->assertOk();
+        $this->assertSame(
+            ['SKU-SLUG-001'],
+            collect($productResponse->json('data'))->pluck('sku')->all(),
+        );
+
+        $productNameResponse = $this->getJson('/api/products?is_option=1&search=sac%20nhanh');
+        $productNameResponse->assertOk();
+        $this->assertSame(
+            ['SKU-SLUG-001'],
+            collect($productNameResponse->json('data'))->pluck('sku')->all(),
+        );
+
+        $productBarcodeResponse = $this->getJson('/api/products?is_option=1&search=8938501999999');
+        $productBarcodeResponse->assertOk();
+        $this->assertSame(
+            ['SKU-SLUG-001'],
+            collect($productBarcodeResponse->json('data'))->pluck('sku')->all(),
+        );
+    }
+
     public function test_user_index_can_search_name_without_diacritics(): void
     {
         $staff = User::query()->create([

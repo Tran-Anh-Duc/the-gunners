@@ -156,11 +156,6 @@ class InventoryOpeningService extends BaseBusinessCrudService
             ];
             $keys = $this->sortStockKeys([$oldKey, $newKey]);
 
-            $oldStockExisted = $this->inventoryStockRepository->findByWarehouseAndProduct(
-                $businessId,
-                $oldKey['product_id'],
-                $oldKey['warehouse_id'],
-            ) !== null;
             $stocks = $this->inventoryStockRepository->lockKeys($businessId, $keys, true);
             $this->inventoryOpeningRepository->lockForStockKeys($businessId, $keys);
             $lockedModel = $this->inventoryOpeningRepository->findForBusinessForUpdateOrFail($businessId, $id);
@@ -171,14 +166,18 @@ class InventoryOpeningService extends BaseBusinessCrudService
             }
             $model = $lockedModel;
 
-            if (! $oldStockExisted) {
-                throw new \LogicException('Inventory stock snapshot is missing for inventory opening update.');
-            }
-
             if ($this->inventoryStockMovementRepository->hasOperationalMovementForStockKeys($businessId, $keys)) {
                 throw ValidationException::withMessages([
                     'product_id' => __('messages.inventory.opening_exists_movement'),
                 ]);
+            }
+
+            $currentMovement = $this->inventoryStockMovementRepository->latestOpeningMovement($businessId, $model->id);
+            if ($currentMovement === null) {
+                $currentMovement = $this->inventoryStockMovementRepository->createForBusiness(
+                    $businessId,
+                    $this->convertDataInventoryStockMovement($model),
+                );
             }
 
             $productChanged = $newKey['product_id'] !== $oldKey['product_id'];
@@ -187,11 +186,6 @@ class InventoryOpeningService extends BaseBusinessCrudService
                 : null;
             $payload = $this->payloadForSave($data, $businessId, true, $model, $snapshot);
             $document = $this->inventoryOpeningRepository->updateForBusiness($businessId, $payload, $id);
-
-            $currentMovement = $this->inventoryStockMovementRepository->latestOpeningMovement($businessId, $document->id);
-            if ($currentMovement === null) {
-                throw new \LogicException('Inventory opening movement is missing.');
-            }
 
             $changed = $this->openingMovementDiffers($document, $currentMovement);
             if ($changed) {
