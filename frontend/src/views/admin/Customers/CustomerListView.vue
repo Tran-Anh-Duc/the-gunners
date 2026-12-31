@@ -4,6 +4,15 @@ import type { TableColumn } from '@/types/table.ts'
 import { ref, onMounted, reactive, computed } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { ElMessage } from 'element-plus'
+import {
+	Filter,
+	Message,
+	Phone,
+	Plus,
+	Refresh,
+	Search,
+	UserFilled,
+} from '@element-plus/icons-vue'
 import type { Customer,CustomerFormState } from '@/types/customer.ts'
 import {
 	getCustomerList,
@@ -107,6 +116,7 @@ const handleSearch = () => {
 	fetchCustomers()
 }
 const handleReset = () => {
+	pagination.page = 1
 	searchForm.name = ''
 	searchForm.email = ''
 	searchForm.phone = ''
@@ -215,62 +225,81 @@ onMounted(async () => {
 </script>
 <template>
 	<div class="unit-list-view">
-		<div class="search-box">
-			<div class="search-box__header">
-				<div class="search-box__left">
-					<el-form class="search-form" label-position="top">
-						<el-form-item label="Tên" class="search-form__item">
-							<el-input v-model="searchForm.name" placeholder="Nhập tên" clearable />
-						</el-form-item>
-						<el-form-item label="Số điện thoại" class="search-form__item">
-							<el-input
-								v-model="searchForm.phone"
-								placeholder="Nhập số điện thoại"
-								clearable
-							/>
-						</el-form-item>
-						<el-form-item label="Email" class="search-form__item">
-							<el-input
-								v-model="searchForm.email"
-								placeholder="Nhập email"
-								clearable
-							/>
-						</el-form-item>
-
-						<el-form-item
-							label="Trạng thái"
-							class="search-form__item search-form__item--status"
-						>
-							<el-select
-								v-model="searchForm.is_active"
-								placeholder="Chọn trạng thái"
-								clearable
-							>
-								<el-option label="Hoạt động" :value="true" />
-								<el-option label="Ngừng hoạt động" :value="false" />
-							</el-select>
-
-						</el-form-item>
-
-					</el-form>
+		<section class="customer-page-header">
+			<div class="customer-page-header__content">
+				<div class="customer-page-header__icon" aria-hidden="true">
+					<el-icon><UserFilled /></el-icon>
 				</div>
-
-				<div class="search-box__right">
-					<div class="search-box__actions">
-						<el-button type="primary" @click="handleSearch">Tìm kiếm</el-button>
-						<el-button @click="handleReset">Đặt lại</el-button>
-					</div>
-
-					<el-button
-						type="success"
-						@click="handleOpenCreateModal"
-						class="search-box__create"
-					>
-						+ Thêm mới
-					</el-button>
+				<div>
+					<h1>Danh mục khách hàng (nhập)</h1>
+					<p>Quản lý danh sách khách hàng nhập hàng (nhà cung cấp, đối tác đầu vào).</p>
 				</div>
 			</div>
-		</div>
+			<el-button
+				type="primary"
+				class="customer-page-header__create"
+				:icon="Plus"
+				@click="handleOpenCreateModal"
+			>
+				Thêm mới
+			</el-button>
+		</section>
+
+		<section class="customer-filter-card">
+			<div class="customer-filter-card__header">
+				<div class="customer-filter-card__title">
+					<el-icon><Filter /></el-icon>
+					<span>Bộ lọc tìm kiếm</span>
+				</div>
+			</div>
+
+			<el-form
+				class="customer-filter-form"
+				label-position="top"
+				@submit.prevent="handleSearch"
+			>
+				<el-form-item class="customer-filter-form__item">
+					<template #label>
+						<span class="customer-filter-form__label"><el-icon><UserFilled /></el-icon>Tên</span>
+					</template>
+					<el-input v-model="searchForm.name" placeholder="Nhập tên" clearable />
+				</el-form-item>
+				<el-form-item class="customer-filter-form__item">
+					<template #label>
+						<span class="customer-filter-form__label"><el-icon><Phone /></el-icon>Số điện thoại</span>
+					</template>
+					<el-input
+						v-model="searchForm.phone"
+						placeholder="Nhập số điện thoại"
+						clearable
+					/>
+				</el-form-item>
+				<el-form-item class="customer-filter-form__item">
+					<template #label>
+						<span class="customer-filter-form__label"><el-icon><Message /></el-icon>Email</span>
+					</template>
+					<el-input v-model="searchForm.email" placeholder="Nhập email" clearable />
+				</el-form-item>
+				<el-form-item class="customer-filter-form__item">
+					<template #label>
+						<span class="customer-filter-form__label"><el-icon><UserFilled /></el-icon>Trạng thái</span>
+					</template>
+					<el-select
+						v-model="searchForm.is_active"
+						placeholder="Chọn trạng thái"
+						clearable
+					>
+						<el-option label="Hoạt động" :value="true" />
+						<el-option label="Ngừng hoạt động" :value="false" />
+					</el-select>
+				</el-form-item>
+
+				<div class="customer-filter-form__actions">
+					<el-button type="primary" :icon="Search" native-type="submit">Tìm kiếm</el-button>
+					<el-button :icon="Refresh" @click="handleReset">Đặt lại</el-button>
+				</div>
+			</el-form>
+		</section>
 		<AppTable
 			:data="customers"
 			:columns="columns"
@@ -359,100 +388,203 @@ onMounted(async () => {
 	</div>
 </template>
 <style scoped>
-.search-box__header {
+.customer-page-header {
 	display: flex;
+	align-items: center;
 	justify-content: space-between;
-	align-items: flex-start;
-	gap: 16px;
+	gap: var(--space-6);
+	margin-bottom: var(--space-6);
 }
 
-.search-box__left {
-	flex: 1;
+.customer-page-header__content {
+	display: flex;
+	align-items: center;
+	gap: var(--space-4);
 	min-width: 0;
 }
 
-.search-form {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 12px 16px;
+.customer-page-header__icon {
+	display: grid;
+	width: 94px;
+	height: 92px;
+	flex: 0 0 94px;
+	place-items: center;
+	border-radius: 16px;
+	background: #dbeafe;
+	color: var(--color-primary);
 }
 
-.search-form__item {
-	width: 220px;
+.customer-page-header__icon :deep(.el-icon) {
+	font-size: 46px;
+}
+
+.customer-page-header h1 {
+	margin: 0;
+	color: var(--color-text-primary);
+	font-size: clamp(28px, 2vw, 36px);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.2;
+}
+
+.customer-page-header p {
+	margin: var(--space-2) 0 0;
+	color: var(--color-text-secondary);
+	font-size: 22px;
+	line-height: 1.5;
+}
+
+.customer-page-header__create {
+	min-width: 132px;
+	height: 44px;
+	border-radius: var(--radius-button);
+	font-size: 15px;
+	font-weight: var(--font-weight-semibold);
+}
+
+.customer-filter-card {
+	margin-bottom: var(--space-6);
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.customer-filter-card__header {
+	margin-bottom: var(--space-6);
+	padding: var(--space-4);
+	min-height: 66px;
+	box-sizing: border-box;
+	border-radius: var(--radius-input);
+	background: #eff6ff;
+}
+
+.customer-filter-card__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+	color: var(--color-text-primary);
+	font-size: 24px;
+	font-weight: var(--font-weight-bold);
+}
+
+.customer-filter-card__title :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 28px;
+}
+
+.customer-filter-form {
+	display: grid;
+	grid-template-columns:
+		repeat(4, minmax(0, 1fr))
+		minmax(140px, 0.8fr)
+		minmax(132px, 0.62fr)
+		minmax(112px, 0.52fr);
+	gap: var(--space-3);
+	align-items: end;
+}
+
+.customer-filter-form__item {
+	min-width: 0;
 	margin-bottom: 0;
 }
 
-.search-form__item--status {
-	width: 220px;
-}
-
-.search-form__item :deep(.el-input),
-.search-form__item :deep(.el-select) {
+.customer-filter-form__item :deep(.el-input),
+.customer-filter-form__item :deep(.el-select) {
 	width: 100%;
 }
 
-.search-form__item :deep(.el-form-item__label) {
-	padding-bottom: 6px;
+.customer-filter-form__label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: 14px;
+	font-weight: var(--font-weight-semibold);
 	line-height: 1.2;
-	font-weight: 500;
 }
 
-.search-box__right {
-	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	flex-shrink: 0;
+.customer-filter-form__label :deep(.el-icon) {
+	color: var(--color-text-primary);
+	font-size: 20px;
 }
 
-.search-box__actions {
-	display: flex;
-	gap: 8px;
+.customer-filter-form__item :deep(.el-form-item__label) {
+	padding-bottom: 8px;
 }
 
-.search-box__actions .el-button {
-	min-width: 110px;
+.customer-filter-form__item :deep(.el-input__wrapper),
+.customer-filter-form__item :deep(.el-select__wrapper) {
+	min-height: 42px;
+	border-radius: var(--radius-input);
 }
 
-.search-box__create {
-	white-space: nowrap;
+.customer-filter-form__actions {
+	display: contents;
 }
 
-.search-box {
-	margin-bottom: 15px;
+.customer-filter-form__actions :deep(.el-button) {
+	width: 100%;
+	min-width: 0;
+	height: 42px;
+	border-radius: var(--radius-button);
+	font-size: 14px;
+	font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 1199px) {
+	.customer-filter-form {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.customer-filter-form__actions {
+		display: flex;
+		grid-column: 1 / -1;
+		gap: var(--space-3);
+	}
+
+	.customer-filter-form__actions :deep(.el-button) {
+		flex: 1 1 0;
+	}
 }
 
 @media (max-width: 768px) {
-	.search-box__header {
-		flex-direction: column;
+	.customer-page-header {
 		align-items: stretch;
-	}
-
-	.search-box__right {
 		flex-direction: column;
+		gap: var(--space-4);
+	}
+
+	.customer-page-header__content {
+		align-items: flex-start;
+	}
+
+	.customer-page-header p {
+		font-size: 14px;
+	}
+
+	.customer-page-header__create {
 		width: 100%;
 	}
 
-	.search-form {
-		width: 100%;
-		gap: 12px;
+	.customer-filter-card {
+		padding: var(--space-3);
 	}
 
-	.search-form__item,
-	.search-form__item--status {
-		width: 100%;
+	.customer-filter-card__header {
+		margin-bottom: var(--space-4);
 	}
 
-	.search-box__actions {
-		width: 100%;
+	.customer-filter-form {
+		grid-template-columns: 1fr;
+		gap: var(--space-3);
 	}
 
-	.search-box__actions .el-button {
-		flex: 1;
-		min-width: 0;
-	}
-
-	.search-box__create {
-		width: 100%;
+	.customer-filter-form__actions {
+		display: grid;
+		grid-column: auto;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-2);
 	}
 }
 </style>

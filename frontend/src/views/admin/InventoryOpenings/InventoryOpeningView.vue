@@ -7,13 +7,16 @@ import {
 	Calendar,
 	Coin,
 	DataAnalysis,
+	Edit,
 	Filter,
 	House,
 	Memo,
+	MoreFilled,
 	Plus,
 	Refresh,
 	ScaleToOriginal,
 	Search,
+	View,
 } from '@element-plus/icons-vue'
 import type { FormInstance } from 'element-plus'
 import dayjs from 'dayjs'
@@ -287,7 +290,7 @@ const loadFilterOptions = async () => {
 // submit form
 
 const drawerVisible = ref(false)
-const drawerMode = ref<'create' | 'edit'>('create')
+const drawerMode = ref<'create' | 'edit' | 'view'>('create')
 const submitLoading = ref(false)
 const formRef = ref<FormInstance>()
 const fieldErrors = reactive<Record<string, string[]>>({})
@@ -704,14 +707,14 @@ const handleSubmit = async () => {
 
 const editingId = ref<number | null>(null)
 
-const handleEdit = async (row: InventoryOpeningTableRow) => {
+const handleEdit = async (row: InventoryOpeningTableRow, mode: 'edit' | 'view' = 'edit') => {
 	if (row.opening_id === undefined) {
 		return
 	}
 
 	const id = row.opening_id
 	const requestToken = ++detailRequestToken
-	drawerMode.value = 'edit'
+	drawerMode.value = mode
 	editingId.value = id
 	resetForm()
 	detailLoading.value = true
@@ -772,6 +775,17 @@ const handleEdit = async (row: InventoryOpeningTableRow) => {
 	} finally {
 		if (requestToken === detailRequestToken) {
 			detailLoading.value = false
+		}
+	}
+
+	const handleTableAction = (command: string, row: InventoryOpeningTableRow) => {
+		if (command === 'view') {
+			void handleEdit(row, 'view')
+			return
+		}
+
+		if (command === 'edit') {
+			void handleEdit(row)
 		}
 	}
 }
@@ -849,7 +863,13 @@ onUnmounted(() => {
 					<el-icon><ArrowLeft /></el-icon>
 				</el-button>
 				<h2>
-					{{ drawerMode === 'create' ? 'Tạo tồn kho đầu kỳ' : 'Cập nhật tồn kho đầu kỳ' }}
+					{{
+						drawerMode === 'create'
+							? 'Tạo tồn kho đầu kỳ'
+							: drawerMode === 'view'
+								? 'Chi tiết tồn kho đầu kỳ'
+								: 'Cập nhật tồn kho đầu kỳ'
+					}}
 				</h2>
 			</div>
 		</template>
@@ -873,6 +893,7 @@ onUnmounted(() => {
 									ref="formRef"
 									:model="form"
 									:rules="formRules"
+									:disabled="drawerMode === 'view'"
 									status-icon
 									class="inventory-opening-form"
 									label-position="top"
@@ -1099,9 +1120,12 @@ onUnmounted(() => {
 			</el-scrollbar>
 
 			<div class="drawer-footer">
-				<el-button :disabled="submitLoading" @click="handleCloseDrawer">Hủy</el-button>
+				<el-button :disabled="submitLoading" @click="handleCloseDrawer">
+					{{ drawerMode === 'view' ? 'Đóng' : 'Hủy' }}
+				</el-button>
 
 				<el-button
+					v-if="drawerMode !== 'view'"
 					type="primary"
 					:loading="submitLoading"
 					:disabled="detailLoading"
@@ -1145,7 +1169,13 @@ onUnmounted(() => {
 		</div>
 
 		<el-form class="inventory-opening-filter-form" label-position="top" @submit.prevent="handleSearch">
-			<el-form-item label="Kho" class="inventory-opening-filter-form__item">
+			<el-form-item class="inventory-opening-filter-form__item">
+				<template #label>
+					<span class="inventory-opening-filter-form__label">
+						<el-icon><House /></el-icon>
+						Kho
+					</span>
+				</template>
 				<el-select
 					v-model="searchForm.warehouse_id"
 					clearable
@@ -1167,7 +1197,13 @@ onUnmounted(() => {
 				</el-select>
 			</el-form-item>
 
-			<el-form-item label="Sản phẩm" class="inventory-opening-filter-form__item">
+			<el-form-item class="inventory-opening-filter-form__item">
+				<template #label>
+					<span class="inventory-opening-filter-form__label">
+						<el-icon><Box /></el-icon>
+						Sản phẩm
+					</span>
+				</template>
 				<el-select
 					v-model="selectedFilterProductId"
 					clearable
@@ -1190,7 +1226,13 @@ onUnmounted(() => {
 				</el-select>
 			</el-form-item>
 
-			<el-form-item label="Từ ngày" class="inventory-opening-filter-form__item">
+			<el-form-item class="inventory-opening-filter-form__item">
+				<template #label>
+					<span class="inventory-opening-filter-form__label">
+						<el-icon><Calendar /></el-icon>
+						Từ ngày
+					</span>
+				</template>
 				<el-date-picker
 					v-model="searchForm.opening_date_from"
 					type="date"
@@ -1201,7 +1243,13 @@ onUnmounted(() => {
 				/>
 			</el-form-item>
 
-			<el-form-item label="Đến ngày" class="inventory-opening-filter-form__item">
+			<el-form-item class="inventory-opening-filter-form__item">
+				<template #label>
+					<span class="inventory-opening-filter-form__label">
+						<el-icon><Calendar /></el-icon>
+						Đến ngày
+					</span>
+				</template>
 				<el-date-picker
 					v-model="searchForm.opening_date_to"
 					type="date"
@@ -1320,12 +1368,30 @@ onUnmounted(() => {
 			</template>
 		</el-table-column>
 
-		<el-table-column label="Thao tác" width="120" fixed="right" align="center">
+		<el-table-column label="Thao tác" width="160" fixed="right" align="center">
 			<template #default="{ row }">
 				<template v-if="row.row_type === 'product'">
-					<el-button size="small" type="primary" @click="handleEdit(row)">
-						Sửa
-					</el-button>
+					<div class="inventory-opening-table__actions">
+						<el-button link type="primary" :icon="View" @click="handleTableAction('view', row)">
+							Xem
+						</el-button>
+						<el-dropdown trigger="click" @command="(command) => handleTableAction(command, row)">
+							<el-button
+								:icon="MoreFilled"
+								circle
+								plain
+								aria-label="Thao tác tồn đầu kỳ"
+							/>
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="edit">
+										<el-icon><Edit /></el-icon>
+										Sửa
+									</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+					</div>
 				</template>
 			</template>
 		</el-table-column>
@@ -1375,12 +1441,32 @@ onUnmounted(() => {
 
 				<div class="mobile-product-actions">
 					<el-button
-						size="small"
+						link
 						type="primary"
-						@click="handleEdit(toProductRow(group, detail, index))"
+						:icon="View"
+						@click="handleTableAction('view', toProductRow(group, detail, index))"
 					>
-						Sửa
+						Xem
 					</el-button>
+					<el-dropdown
+						trigger="click"
+						@command="(command) => handleTableAction(command, toProductRow(group, detail, index))"
+					>
+						<el-button
+							:icon="MoreFilled"
+							circle
+							plain
+							aria-label="Thao tác tồn đầu kỳ"
+						/>
+						<template #dropdown>
+							<el-dropdown-menu>
+								<el-dropdown-item command="edit">
+									<el-icon><Edit /></el-icon>
+									Sửa
+								</el-dropdown-item>
+							</el-dropdown-menu>
+						</template>
+					</el-dropdown>
 				</div>
 			</div>
 		</el-card>
@@ -1451,6 +1537,19 @@ onUnmounted(() => {
 .mobile-product-actions :deep(.el-button) {
 	width: 100%;
 	min-height: 40px;
+}
+
+.inventory-opening-table__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.inventory-opening-table__actions :deep(.el-button) {
+	margin-left: 0;
+	padding: 4px;
+	font-size: var(--font-size-caption);
 }
 
 .inventory-opening-table-shell {
@@ -1653,6 +1752,17 @@ onUnmounted(() => {
 	font-size: 14px;
 	font-weight: var(--font-weight-semibold);
 	line-height: 1.2;
+}
+
+.inventory-opening-filter-form__label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.inventory-opening-filter-form__label :deep(.el-icon) {
+	color: var(--color-text-primary);
+	font-size: 16px;
 }
 
 .inventory-opening-filter-form__item :deep(.el-select__wrapper),
