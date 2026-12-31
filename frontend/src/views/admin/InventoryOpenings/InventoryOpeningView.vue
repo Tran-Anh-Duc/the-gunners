@@ -3,6 +3,7 @@ import { ref, onMounted, reactive, computed, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
 	ArrowLeft,
+	ArrowDown,
 	Box,
 	Calendar,
 	Coin,
@@ -155,6 +156,17 @@ const tableRows = computed<InventoryOpeningTableRow[]>(() => {
 
 	return rows
 })
+const expandedWarehouseIds = ref<Set<number>>(new Set())
+const isWarehouseExpanded = (warehouseId: number) => !expandedWarehouseIds.value.has(warehouseId)
+const toggleWarehouse = (warehouseId: number) => {
+	const next = new Set(expandedWarehouseIds.value)
+	if (next.has(warehouseId)) {
+		next.delete(warehouseId)
+	} else {
+		next.add(warehouseId)
+	}
+	expandedWarehouseIds.value = next
+}
 
 const getTableRowClassName = ({ row }: { row: InventoryOpeningTableRow }): string => {
 	if (row.row_type === 'warehouse_summary') {
@@ -790,6 +802,17 @@ const handleEdit = async (row: InventoryOpeningTableRow, mode: 'edit' | 'view' =
 	}
 }
 
+const handleTableAction = (command: string, row: InventoryOpeningTableRow) => {
+	if (command === 'view') {
+		void handleEdit(row, 'view')
+		return
+	}
+
+	if (command === 'edit') {
+		void handleEdit(row)
+	}
+}
+
 const handleCloseDrawer = () => {
 	detailRequestToken += 1
 	detailLoading.value = false
@@ -1280,123 +1303,117 @@ onUnmounted(() => {
 		</el-form>
 	</div>
 
-	<div v-if="!isMobile" class="inventory-opening-table-shell">
-		<el-table
-			:data="tableRows"
-			:loading="loading"
-			border
-			:show-header="false"
-			row-key="row_key"
-			:row-class-name="getTableRowClassName"
-			empty-text="Không có dữ liệu tồn đầu kỳ"
-			class="inventory-opening-table"
+	<section v-if="!isMobile" class="inventory-opening-list-card" v-loading="loading">
+		<div class="inventory-opening-list-header">
+			<div class="inventory-opening-list-title">
+				<el-icon><ScaleToOriginal /></el-icon>
+				<span>Danh sách tồn đầu kỳ</span>
+				<span class="inventory-opening-list-count">
+					Tổng: {{ inventoryOpeningGroups.length }} kho
+				</span>
+			</div>
+		</div>
+
+		<el-empty
+			v-if="!inventoryOpeningGroups.length && !loading"
+			description="Không có dữ liệu tồn đầu kỳ"
+		/>
+
+		<section
+			v-for="group in inventoryOpeningGroups"
+			:key="group.warehouse_id"
+			class="inventory-opening-warehouse-card"
 		>
-		<el-table-column width="64">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'product_header'"> # </template>
+			<button
+				type="button"
+				class="inventory-opening-warehouse-header"
+				@click="toggleWarehouse(group.warehouse_id)"
+			>
+				<span class="inventory-opening-warehouse-heading">
+					<el-icon
+						class="inventory-opening-warehouse-toggle"
+						:class="{ 'is-collapsed': !isWarehouseExpanded(group.warehouse_id) }"
+					>
+						<ArrowDown />
+					</el-icon>
+					<el-icon class="inventory-opening-warehouse-icon"><House /></el-icon>
+					<strong>{{ formatText(group.warehouse?.name) }}</strong>
+					<span>- {{ formatText(group.warehouse?.code) }}</span>
+				</span>
+				<span class="inventory-opening-warehouse-summary">
+					<span><el-icon><Calendar /></el-icon>Tồn đầu: <strong>{{ formatText(group.opening_date) }}</strong></span>
+					<span><el-icon><ScaleToOriginal /></el-icon>Tổng SL: <strong>{{ formatNumber(group.total_quantity) }}</strong></span>
+					<span><el-icon><Coin /></el-icon>Tổng giá trị: <strong>{{ formatNumber(group.total_cost) }}</strong></span>
+				</span>
+			</button>
 
-				<template v-else-if="row.row_type === 'product'">
-					{{ row.index }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column min-width="360">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'warehouse_summary'">
-					<strong>{{ formatText(row.warehouse_name) }}</strong>
-					<span> - {{ formatText(row.warehouse_code) }}</span>
-				</template>
-
-				<template v-else-if="row.row_type === 'product_header'"> Sản phẩm </template>
-
-				<template v-else>
-					{{ formatText(row.product_name) }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column width="150">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'warehouse_summary'">
-					Tồn đầu kỳ: {{ formatText(row.opening_date) }}
-				</template>
-
-				<template v-else-if="row.row_type === 'product_header'"> Đơn vị </template>
-
-				<template v-else>
-					{{ formatText(row.unit_name) }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column width="140" align="right">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'warehouse_summary'">
-					Tổng SL: {{ formatNumber(row.total_quantity) }}
-				</template>
-
-				<template v-else-if="row.row_type === 'product_header'"> Số lượng </template>
-
-				<template v-else>
-					{{ formatNumber(row.quantity) }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column width="150" align="right">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'product_header'"> Đơn giá </template>
-
-				<template v-else-if="row.row_type === 'product'">
-					{{ formatNumber(row.unit_cost) }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column width="180" align="right">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'warehouse_summary'">
-					Tổng giá trị: {{ formatNumber(row.warehouse_total_cost) }}
-				</template>
-
-				<template v-else-if="row.row_type === 'product_header'"> Thành tiền </template>
-
-				<template v-else>
-					{{ formatNumber(row.total_cost) }}
-				</template>
-			</template>
-		</el-table-column>
-
-		<el-table-column label="Thao tác" width="160" fixed="right" align="center">
-			<template #default="{ row }">
-				<template v-if="row.row_type === 'product'">
-					<div class="inventory-opening-table__actions">
-						<el-button link type="primary" :icon="View" @click="handleTableAction('view', row)">
-							Xem
-						</el-button>
-						<el-dropdown trigger="click" @command="(command) => handleTableAction(command, row)">
-							<el-button
-								:icon="MoreFilled"
-								circle
-								plain
-								aria-label="Thao tác tồn đầu kỳ"
-							/>
-							<template #dropdown>
-								<el-dropdown-menu>
-									<el-dropdown-item command="edit">
-										<el-icon><Edit /></el-icon>
-										Sửa
-									</el-dropdown-item>
-								</el-dropdown-menu>
-							</template>
-						</el-dropdown>
-					</div>
-				</template>
-			</template>
-		</el-table-column>
-		</el-table>
-	</div>
+			<div v-show="isWarehouseExpanded(group.warehouse_id)" class="inventory-opening-products">
+				<el-table
+					:data="group.details"
+					border
+					row-key="id"
+					class="inventory-opening-product-table"
+				>
+					<el-table-column type="index" label="#" width="64" align="center" />
+					<el-table-column label="Sản phẩm" min-width="360">
+						<template #default="{ row }">
+							<span class="inventory-opening-product-name">
+								<span class="inventory-opening-product-icon"><el-icon><Box /></el-icon></span>
+								{{ formatText(row.product_name) }}
+							</span>
+						</template>
+					</el-table-column>
+					<el-table-column label="Đơn vị" min-width="150">
+						<template #default="{ row }">
+							<span class="inventory-opening-unit-badge">{{ formatText(row.unit_name) }}</span>
+						</template>
+					</el-table-column>
+					<el-table-column label="Số lượng" min-width="140" align="right">
+						<template #default="{ row }">{{ formatNumber(row.quantity) }}</template>
+					</el-table-column>
+					<el-table-column label="Đơn giá" min-width="150" align="right">
+						<template #default="{ row }"><strong>{{ formatNumber(row.unit_cost) }}</strong></template>
+					</el-table-column>
+					<el-table-column label="Thành tiền" min-width="180" align="right">
+						<template #default="{ row }"><strong>{{ formatNumber(row.total_cost) }}</strong></template>
+					</el-table-column>
+					<el-table-column label="Thao tác" width="160" fixed="right" align="center">
+						<template #default="{ row, $index }">
+							<div class="inventory-opening-table__actions">
+								<el-button
+									link
+									type="primary"
+									:icon="View"
+									@click="handleTableAction('view', toProductRow(group, row, $index))"
+								>
+									Xem
+								</el-button>
+								<el-dropdown
+									trigger="click"
+									@command="(command) => handleTableAction(command, toProductRow(group, row, $index))"
+								>
+									<el-button
+										:icon="MoreFilled"
+										circle
+										plain
+										aria-label="Thao tác tồn đầu kỳ"
+									/>
+									<template #dropdown>
+										<el-dropdown-menu>
+											<el-dropdown-item command="edit">
+												<el-icon><Edit /></el-icon>
+												Sửa
+											</el-dropdown-item>
+										</el-dropdown-menu>
+									</template>
+								</el-dropdown>
+							</div>
+						</template>
+					</el-table-column>
+				</el-table>
+			</div>
+		</section>
+	</section>
 	<div v-else v-loading="loading" class="inventory-opening-mobile">
 		<el-empty v-if="!inventoryOpeningGroups.length" description="Không có dữ liệu tồn đầu kỳ" />
 
@@ -1415,7 +1432,7 @@ onUnmounted(() => {
 
 			<div class="mobile-summary">
 				<div>Tổng SL: {{ formatNumber(group.total_quantity) }}</div>
-				<div>Tổng giá trị: {{ formatNumber(group.total_cost) }}</div>
+				<div>Tổng giá trị: <strong>{{ formatNumber(group.total_cost) }}</strong></div>
 			</div>
 
 			<div
@@ -1432,11 +1449,11 @@ onUnmounted(() => {
 				</div>
 
 				<div class="mobile-product-meta">
-					Giá vốn: {{ formatNumber(detail.unit_cost) }}
+					Giá vốn: <strong>{{ formatNumber(detail.unit_cost) }}</strong>
 				</div>
 
 				<div class="mobile-product-amount">
-					Thành tiền: {{ formatNumber(detail.total_cost) }}
+					Thành tiền: <strong>{{ formatNumber(detail.total_cost) }}</strong>
 				</div>
 
 				<div class="mobile-product-actions">
@@ -1549,6 +1566,175 @@ onUnmounted(() => {
 .inventory-opening-table__actions :deep(.el-button) {
 	margin-left: 0;
 	padding: 4px;
+	font-size: var(--font-size-caption);
+}
+
+.inventory-opening-list-card {
+	width: 100%;
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.inventory-opening-list-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: var(--space-4);
+}
+
+.inventory-opening-list-title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.inventory-opening-list-title > .el-icon {
+	color: var(--color-primary);
+	font-size: 20px;
+}
+
+.inventory-opening-list-count {
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+	font-size: var(--font-size-caption);
+	font-weight: var(--font-weight-semibold);
+}
+
+.inventory-opening-warehouse-card {
+	overflow: hidden;
+	margin-top: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+}
+
+.inventory-opening-warehouse-card:first-of-type {
+	margin-top: 0;
+}
+
+.inventory-opening-warehouse-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	gap: var(--space-4);
+	padding: var(--space-4);
+	border: 0;
+	border-bottom: 1px solid var(--color-border);
+	background: var(--color-primary-subtle);
+	color: var(--color-text-primary);
+	text-align: left;
+	cursor: pointer;
+}
+
+.inventory-opening-warehouse-heading,
+.inventory-opening-warehouse-summary,
+.inventory-opening-warehouse-summary span {
+	display: inline-flex;
+	align-items: center;
+}
+
+.inventory-opening-warehouse-heading {
+	min-width: 280px;
+	gap: var(--space-2);
+}
+
+.inventory-opening-warehouse-heading > span {
+	color: var(--color-text-secondary);
+}
+
+.inventory-opening-warehouse-toggle {
+	color: var(--color-primary);
+	transition: transform 0.2s ease;
+}
+
+.inventory-opening-warehouse-toggle.is-collapsed {
+	transform: rotate(-90deg);
+}
+
+.inventory-opening-warehouse-icon {
+	color: var(--color-primary);
+	font-size: 18px;
+}
+
+.inventory-opening-warehouse-summary {
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--space-5);
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-caption);
+}
+
+.inventory-opening-warehouse-summary span {
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.inventory-opening-warehouse-summary .el-icon {
+	color: var(--color-primary);
+}
+
+.inventory-opening-warehouse-summary strong {
+	color: var(--color-text-primary);
+}
+
+.inventory-opening-products {
+	overflow-x: auto;
+}
+
+.inventory-opening-product-table {
+	min-width: 1080px;
+	--el-table-border-color: var(--color-border);
+	--el-table-header-bg-color: var(--color-primary-subtle);
+	--el-table-row-hover-bg-color: var(--color-primary-subtle);
+}
+
+.inventory-opening-product-table :deep(.el-table__header th.el-table__cell) {
+	height: 46px;
+	text-align: center;
+	color: var(--color-text-primary);
+	font-size: calc(var(--font-size-caption) + 2px);
+	font-weight: var(--font-weight-semibold);
+}
+
+.inventory-opening-product-table :deep(.el-table__body td.el-table__cell) {
+	height: 56px;
+	padding: 0 var(--space-3);
+	color: var(--color-text-primary);
+}
+
+.inventory-opening-product-name {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-weight: var(--font-weight-medium);
+}
+
+.inventory-opening-product-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-input);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+}
+
+.inventory-opening-unit-badge {
+	display: inline-flex;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--el-fill-color-light);
+	color: var(--color-text-secondary);
 	font-size: var(--font-size-caption);
 }
 

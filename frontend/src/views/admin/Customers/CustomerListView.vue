@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import AppTable from '@/components/common/AppTable.vue'
 import type { TableColumn } from '@/types/table.ts'
-import { ref, onMounted, reactive, computed } from 'vue'
+import { ref, onMounted, reactive } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { ElMessage } from 'element-plus'
 import {
 	Filter,
+	Delete,
+	Edit,
 	Message,
+	MoreFilled,
 	Phone,
 	Plus,
 	Refresh,
 	Search,
+	List,
+	Shop,
 	UserFilled,
+	View,
 } from '@element-plus/icons-vue'
 import type { Customer,CustomerFormState } from '@/types/customer.ts'
 import {
@@ -26,22 +32,12 @@ import { runConfirmedAction } from '@/utils/actions.ts'
 import { getApiErrorMessage } from '@/utils/notify.ts'
 //table
 const columns: TableColumn[] = [
-	{ prop: 'name', label: 'Tên khách hàng' },
-	{ prop: 'phone', label: 'Số điện thoại' },
-	{ prop: 'email', label: 'Email' },
-	{ prop: 'address', label: 'Địa chỉ' },
-	{ prop: 'note', label: 'Ghi chú' },
-	{ prop: 'is_active', label: 'Trạng thái' },
-	{ prop: 'created_at', label: 'Ngày tạo' },
-	{
-		label: 'Thao tác',
-		type: 'actions',
-		actions: [
-			{ key: 'edit', label: 'Sửa', type: 'primary' },
-			{ key: 'view', label: 'chi tiết', type: 'warning' },
-			{ key: 'delete', label: 'Xóa', type: 'danger' },
-		],
-	},
+	{ prop: 'name', label: 'Tên khách hàng', minWidth: 210 },
+	{ prop: 'phone', label: 'Số điện thoại', minWidth: 160 },
+	{ prop: 'email', label: 'Email', minWidth: 190 },
+	{ prop: 'address', label: 'Địa chỉ', minWidth: 180 },
+	{ prop: 'is_active', label: 'Trạng thái', minWidth: 140, align: 'center' },
+	{ key: 'actions', label: 'Thao tác', type: 'actions', width: 220 },
 ]
 //form
 const customers = ref<Customer[]>([])
@@ -81,6 +77,11 @@ const resetCreateForm = () => {
 //even
 const handlePageChange = (page: number) => {
 	pagination.page = page
+	fetchCustomers()
+}
+const handlePageSizeChange = (pageSize: number) => {
+	pagination.page = 1
+	pagination.pageSize = pageSize
 	fetchCustomers()
 }
 const handleAction = async (payload: { key: string; row: Record<string, any> }) => {
@@ -183,6 +184,13 @@ const handleViewCustomer = async (id: number) => {
 		ElMessage.error(getApiErrorMessage(error, 'Không thể tải dữ liệu khách hàng.'))
 	}
 }
+const displayValue = (value: unknown) => {
+	if (value === null || value === undefined || String(value).trim() === '') {
+		return '-'
+	}
+
+	return String(value)
+}
 const handleSubmit = async () => {
 	try {
 		loading.value = true
@@ -231,8 +239,8 @@ onMounted(async () => {
 					<el-icon><UserFilled /></el-icon>
 				</div>
 				<div>
-					<h1>Danh mục khách hàng (nhập)</h1>
-					<p>Quản lý danh sách khách hàng nhập hàng (nhà cung cấp, đối tác đầu vào).</p>
+					<h1>Danh mục khách hàng (nhận)</h1>
+					<p>Quản lý danh sách khách hàng nhận hàng.</p>
 				</div>
 			</div>
 			<el-button
@@ -300,14 +308,108 @@ onMounted(async () => {
 				</div>
 			</el-form>
 		</section>
-		<AppTable
-			:data="customers"
-			:columns="columns"
-			:loading="loading"
-			:pagination="pagination"
-			@action="handleAction"
-			@page-change="handlePageChange"
-		/>
+		<section class="customer-table-card">
+			<div class="customer-table-card__header">
+				<div class="customer-table-card__title">
+					<el-icon><List /></el-icon>
+					<span>Danh sách khách hàng (nhận)</span>
+					<span class="customer-table-card__total">Tổng: {{ pagination.total }}</span>
+				</div>
+				<div class="customer-table-card__page-size">
+					<span>Hiển thị</span>
+					<el-select
+						:model-value="pagination.pageSize"
+						@update:model-value="handlePageSizeChange"
+					>
+						<el-option :value="10" label="10 / trang" />
+						<el-option :value="20" label="20 / trang" />
+						<el-option :value="50" label="50 / trang" />
+					</el-select>
+				</div>
+			</div>
+
+			<AppTable
+				:data="customers"
+				:columns="columns"
+				:loading="loading"
+				:pagination="pagination"
+				@action="handleAction"
+				@page-change="handlePageChange"
+			>
+				<template #cell-name="{ value }">
+					<span class="customer-table__name">
+						<span class="customer-table__name-icon"><el-icon><Shop /></el-icon></span>
+						<span>{{ displayValue(value) }}</span>
+					</span>
+				</template>
+				<template #cell-phone="{ value }">
+					<span class="customer-table__with-icon">
+						<el-icon><Phone /></el-icon>{{ displayValue(value) }}
+					</span>
+				</template>
+				<template #cell-email="{ value }">
+					<span class="customer-table__with-icon">
+						<el-icon><Message /></el-icon>{{ displayValue(value) }}
+					</span>
+				</template>
+				<template #cell-address="{ value }">{{ displayValue(value) }}</template>
+				<template #cell-is_active="{ value }">
+					<span
+						class="customer-table__status"
+						:class="String(value).toLowerCase() === 'hoạt động' ? 'is-active' : 'is-inactive'"
+					>
+						<span class="customer-table__status-dot" />
+						{{ String(value).toLowerCase() === 'hoạt động' ? 'Hoạt động' : 'Không hoạt động' }}
+					</span>
+				</template>
+				<template #cell-actions="{ row }">
+					<div class="customer-table__actions">
+						<el-button
+							link
+							type="primary"
+							:icon="View"
+							@click="handleAction({ key: 'view', row })"
+						>
+							Xem
+						</el-button>
+						<el-dropdown trigger="click" @command="(command) => handleAction({ key: command, row })">
+							<el-button :icon="MoreFilled" circle plain aria-label="Thao tác khách hàng" />
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="edit">
+										<el-icon><Edit /></el-icon>
+										Sửa
+									</el-dropdown-item>
+									<el-dropdown-item command="delete">
+										<el-icon><Delete /></el-icon>
+										Xóa
+									</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+					</div>
+				</template>
+				<template #empty>Không có dữ liệu</template>
+			</AppTable>
+
+			<div class="customer-table-card__footer">
+				<span>
+					Hiển thị
+					{{ pagination.total ? (pagination.page - 1) * pagination.pageSize + 1 : 0 }}
+					-
+					{{ Math.min(pagination.page * pagination.pageSize, pagination.total) }}
+					trong tổng số {{ pagination.total }} bản ghi
+				</span>
+				<el-pagination
+					background
+					layout="prev, pager, next"
+					:total="pagination.total"
+					:current-page="pagination.page"
+					:page-size="pagination.pageSize"
+					@current-change="handlePageChange"
+				/>
+			</div>
+		</section>
 		<AppModal
 			v-model="showCreateModal"
 			:title="
@@ -317,6 +419,8 @@ onMounted(async () => {
 						? 'Cập nhật khách hàng'
 						: 'Chi tiết khách hàng'
 			"
+			variant="metadata"
+			subtitle="Quản lý thông tin khách hàng nhận hàng."
 			@close="handleCloseCreateModal"
 			@confirm="handleSubmit"
 		>
@@ -421,7 +525,7 @@ onMounted(async () => {
 .customer-page-header h1 {
 	margin: 0;
 	color: var(--color-text-primary);
-	font-size: clamp(28px, 2vw, 36px);
+	font-size: var(--font-size-page-title);
 	font-weight: var(--font-weight-bold);
 	line-height: 1.2;
 }
@@ -429,7 +533,7 @@ onMounted(async () => {
 .customer-page-header p {
 	margin: var(--space-2) 0 0;
 	color: var(--color-text-secondary);
-	font-size: 22px;
+	font-size: var(--font-size-body);
 	line-height: 1.5;
 }
 
@@ -464,13 +568,13 @@ onMounted(async () => {
 	align-items: center;
 	gap: var(--space-3);
 	color: var(--color-text-primary);
-	font-size: 24px;
-	font-weight: var(--font-weight-bold);
+	font-size: 13px;
+	font-weight: var(--font-weight-semibold);
 }
 
 .customer-filter-card__title :deep(.el-icon) {
 	color: var(--color-primary);
-	font-size: 28px;
+	font-size: 15px;
 }
 
 .customer-filter-form {
@@ -506,7 +610,7 @@ onMounted(async () => {
 
 .customer-filter-form__label :deep(.el-icon) {
 	color: var(--color-text-primary);
-	font-size: 20px;
+	font-size: 16px;
 }
 
 .customer-filter-form__item :deep(.el-form-item__label) {
@@ -515,8 +619,9 @@ onMounted(async () => {
 
 .customer-filter-form__item :deep(.el-input__wrapper),
 .customer-filter-form__item :deep(.el-select__wrapper) {
-	min-height: 42px;
-	border-radius: var(--radius-input);
+	height: 40px;
+	min-height: 40px;
+	border-radius: 5px;
 }
 
 .customer-filter-form__actions {
@@ -525,11 +630,201 @@ onMounted(async () => {
 
 .customer-filter-form__actions :deep(.el-button) {
 	width: 100%;
-	min-width: 0;
-	height: 42px;
-	border-radius: var(--radius-button);
-	font-size: 14px;
+	min-width: 96px;
+	height: 40px;
+	border-radius: 5px;
+	font-size: 12px;
+}
+
+.customer-table-card {
+	margin-top: var(--space-6);
+	padding: var(--space-4);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-card);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-card);
+}
+
+.customer-table-card__header,
+.customer-table-card__footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-4);
+}
+
+.customer-table-card__header {
+	margin-bottom: var(--space-4);
+}
+
+.customer-table-card__title,
+.customer-table-card__page-size {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+
+.customer-table-card__title {
+	color: var(--color-text-primary);
+	font-size: var(--font-size-page-title);
+	font-weight: var(--font-weight-bold);
+}
+
+.customer-table-card__title > :deep(.el-icon) {
+	color: var(--color-primary);
+	font-size: 28px;
+}
+
+.customer-table-card__total {
+	padding: 8px 16px;
+	border-radius: var(--radius-badge);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+	font-size: var(--font-size-body);
 	font-weight: var(--font-weight-semibold);
+}
+
+.customer-table-card__page-size {
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.customer-table-card__page-size :deep(.el-select) {
+	width: 144px;
+}
+
+.customer-table-card__page-size :deep(.el-select__wrapper) {
+	height: 40px;
+	min-height: 40px;
+	border-radius: var(--radius-input);
+}
+
+.customer-table-card :deep(.app-table__scroll) {
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+}
+
+.customer-table-card :deep(.app-table__pagination) {
+	display: none;
+}
+
+.customer-table-card :deep(.app-table__table .el-table__header-wrapper th.el-table__cell) {
+	height: 60px;
+	padding: 12px 16px;
+	background: var(--color-primary-subtle);
+	color: var(--color-text-primary);
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.25;
+}
+
+.customer-table-card :deep(.app-table__table .el-table__body-wrapper td.el-table__cell) {
+	height: 64px;
+	padding: 12px 16px;
+	font-size: var(--font-size-body);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.customer-table-card :deep(.app-table__table .el-table__body tr:nth-child(even) > td.el-table__cell) {
+	background: #f8fafc;
+}
+
+.customer-table-card :deep(.app-table__table .el-table__body tr:hover > td.el-table__cell) {
+	background: var(--color-primary-subtle);
+}
+
+.customer-table__name,
+.customer-table__with-icon {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.customer-table__name {
+	align-items: flex-start;
+}
+
+.customer-table__name-icon {
+	display: inline-grid;
+	width: 40px;
+	height: 40px;
+	flex: 0 0 40px;
+	place-items: center;
+	border-radius: var(--radius-input);
+	background: var(--color-primary-subtle);
+	color: var(--color-primary);
+}
+
+.customer-table__with-icon :deep(.el-icon) {
+	flex: 0 0 auto;
+	color: var(--color-primary);
+	font-size: 20px;
+}
+
+.customer-table__status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	padding: 8px 14px;
+	border-radius: var(--radius-badge);
+	font-weight: var(--font-weight-semibold);
+	white-space: nowrap;
+}
+
+.customer-table__status.is-active {
+	background: #dcfce7;
+	color: #15803d;
+}
+
+.customer-table__status.is-inactive {
+	background: var(--color-border-subtle);
+	color: var(--color-text-secondary);
+}
+
+.customer-table__status-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.customer-table__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+.customer-table__actions :deep(.el-button) {
+	margin-left: 0;
+	padding: 4px;
+	font-size: var(--font-size-body);
+	font-weight: var(--font-weight-semibold);
+}
+
+.customer-table-card__footer {
+	margin-top: var(--space-6);
+	color: var(--color-text-secondary);
+	font-size: var(--font-size-body);
+}
+
+.customer-table-card__footer :deep(.el-pagination) {
+	gap: var(--space-1);
+}
+
+.customer-table-card__footer :deep(.el-pagination button),
+.customer-table-card__footer :deep(.el-pagination .el-pager li) {
+	min-width: 40px;
+	height: 40px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-input);
+	background: var(--color-surface);
+}
+
+.customer-table-card__footer :deep(.el-pagination .el-pager li.is-active) {
+	border-color: var(--color-primary);
+	background: var(--color-primary);
 }
 
 @media (max-width: 1199px) {
@@ -585,6 +880,25 @@ onMounted(async () => {
 		grid-column: auto;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--space-2);
+	}
+
+	.customer-table-card {
+		padding: var(--space-3);
+	}
+
+	.customer-table-card__header,
+	.customer-table-card__footer {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.customer-table-card__page-size,
+	.customer-table-card__page-size :deep(.el-select) {
+		width: 100%;
+	}
+
+	.customer-table-card__footer :deep(.el-pagination) {
+		align-self: center;
 	}
 }
 </style>

@@ -32,6 +32,17 @@ class UnitService extends BaseBusinessCrudService
         $this->repository = $repository;
     }
 
+    public function paginate(array $filters): array
+    {
+        [$businessId, $query] = parent::paginate($filters);
+
+        if (array_key_exists('is_active', $filters) && $filters['is_active'] !== null && $filters['is_active'] !== '') {
+            $query->where('is_active', (bool) $filters['is_active']);
+        }
+
+        return [$businessId, $query];
+    }
+
     /**
      * Chuẩn hóa payload khi tạo đơn vị tính.
      *

@@ -50,7 +50,7 @@ class UserRepository extends BaseRepository
      * @return Builder
      *
      * Filter hiện tại hỗ trợ:
-     * - name, email, phone
+     * - name, email, phone, business_name
      * - role, membership_status
      */
     public function queryForBusiness(int $businessId, array $filters = []): Builder
@@ -75,9 +75,12 @@ class UserRepository extends BaseRepository
                     $join->where('current_membership.status', '=', $filters['membership_status']);
                 }
             })
+            ->join('businesses as current_business', 'current_business.id', '=', 'current_membership.business_id')
             ->select([
                 'users.*',
                 'current_membership.business_id as membership_business_id',
+                'current_business.name as membership_business_name',
+                'current_business.status as business_status',
                 'current_membership.role as membership_role',
                 'current_membership.status as membership_status',
                 'current_membership.is_owner as membership_is_owner',
@@ -88,17 +91,22 @@ class UserRepository extends BaseRepository
             $slug = NameSlug::from((string) $filters['name']);
 
             if ($slug !== '') {
-                $query->where('name_slug', 'like', '%'.$slug.'%');
+                $query->where('users.name_slug', 'like', '%'.$slug.'%');
             }
         }
 
         if (! empty($filters['email'])) {
-            $query->where('email', 'like', '%'.$filters['email'].'%');
+            $query->where('users.email', 'like', '%'.$filters['email'].'%');
         }
 
         if (! empty($filters['phone'])) {
-            $query->where('phone', 'like', '%'.$filters['phone'].'%');
+            $query->where('users.phone', 'like', '%'.$filters['phone'].'%');
         }
+
+        if (! empty($filters['business_name'])) {
+            $query->where('current_business.name', 'like', '%'.$filters['business_name'].'%');
+        }
+
         return $query->orderByDesc('users.id');
     }
 

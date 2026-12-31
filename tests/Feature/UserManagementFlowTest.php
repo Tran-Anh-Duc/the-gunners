@@ -69,6 +69,23 @@ class UserManagementFlowTest extends TestCase
         ]);
     }
 
+    public function test_index_filters_users_by_current_business_name(): void
+    {
+        $this->owner->update(['phone' => '0909102102']);
+
+        $response = $this->getJson('/api/users?business_name=Team%20Shop');
+
+        $response->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.business_name', 'Team Shop')
+            ->assertJsonPath('data.items.0.business_status', 'active');
+
+        $this->getJson('/api/users?phone=102')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.phone', '0909102102');
+    }
+
     public function test_update_changes_both_user_attributes_and_business_membership(): void
     {
         $user = User::query()->create([

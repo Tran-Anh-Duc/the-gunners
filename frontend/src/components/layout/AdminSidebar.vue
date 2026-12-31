@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ArrowDown,
   Box,
   Grid,
   House,
@@ -61,6 +62,7 @@ const handleClick = () => {
         <template #title>
           <el-icon><User /></el-icon>
           <span>Danh mục tài khoản</span>
+          <el-icon class="sidebar-menu__submenu-arrow"><ArrowDown /></el-icon>
         </template>
         <el-menu-item index="/admin/users" title="Danh sách tài khoản">
           <el-icon><User /></el-icon>
@@ -73,6 +75,7 @@ const handleClick = () => {
         <template #title>
           <el-icon><Grid /></el-icon>
           <span>Meta Data</span>
+          <el-icon class="sidebar-menu__submenu-arrow"><ArrowDown /></el-icon>
         </template>
 
         <el-menu-item index="/admin/units" title="Danh mục Đơn vị">
@@ -116,6 +119,7 @@ const handleClick = () => {
         <template #title>
           <el-icon><Management /></el-icon>
           <span>Phiếu kho</span>
+          <el-icon class="sidebar-menu__submenu-arrow"><ArrowDown /></el-icon>
         </template>
         <el-menu-item
           index="/admin/warehouse-documents"
@@ -246,7 +250,32 @@ const handleClick = () => {
 }
 
 .sidebar-menu :deep(.el-sub-menu__title) {
+  position: relative;
   padding-right: 32px;
+}
+
+.sidebar-menu :deep(.el-sub-menu__icon-arrow) {
+  display: none;
+}
+
+.sidebar-menu :deep(.sidebar-menu__submenu-arrow) {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  flex: 0 0 16px;
+  transition: transform 0.2s ease;
+}
+
+.sidebar-menu :deep(.el-sub-menu.is-opened > .el-sub-menu__title .sidebar-menu__submenu-arrow) {
+  transform: rotate(180deg);
+}
+
+.sidebar-menu :deep(.el-menu--collapse .sidebar-menu__submenu-arrow) {
+  display: none;
 }
 
 .sidebar-menu :deep(.el-menu-item.is-active) {

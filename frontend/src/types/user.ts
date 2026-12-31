@@ -1,6 +1,7 @@
 export interface DataSearch {
   name?: string
   email?: string
+  business_name?: string
   phone?: string
   page?: number
   per_page?: number
@@ -10,6 +11,7 @@ export interface User {
   id: number
   business_id: number
   business_name: string
+  business_status: string
   name: string
   email: string
   phone: string

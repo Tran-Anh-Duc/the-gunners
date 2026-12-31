@@ -101,12 +101,6 @@ const columns: TableColumn[] = [
 		minWidth: 135,
 	},
 	{
-		key: 'created_at',
-		prop: 'created_at',
-		label: 'Ngày tạo',
-		minWidth: 140,
-	},
-	{
 		key: 'actions',
 		label: 'Thao tác',
 		type: 'actions',
@@ -931,10 +925,6 @@ onUnmounted(() => {
 
 			<template #cell-creator="{ row }">
 				{{ formatTableValue(row.creator?.name) }}
-			</template>
-
-			<template #cell-created_at="{ row }">
-				{{ formatDocumentDateForDisplay(row.created_at) }}
 			</template>
 
 			<template #cell-actions="{ row }">

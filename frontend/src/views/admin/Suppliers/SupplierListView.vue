@@ -464,6 +464,8 @@ onMounted(async () => {
 						? 'Cập nhật kho'
 						: 'Chi tiết kho'
 			"
+			variant="metadata"
+			subtitle="Quản lý thông tin nhà cung cấp."
 			@close="handleCloseCreateModal"
 			@confirm="handleSubmit"
 		>
